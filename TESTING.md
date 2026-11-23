@@ -1,5 +1,69 @@
 # Testing
 
+## Existing KVM guest target validation checks
+
+Resource-free focused checks, from the existing approved controller:
+
+```bash
+PYTHONPATH=tests python -B -m unittest \
+  test_isolated_guest_validation test_isolated_existing_config -v
+```
+
+Synthetic private generations exercise the four-field bounded input and fixed
+seven-field output, direct published context, supervised live-worker ancestry
+without registration, closed/stale/foreign admission refusal, missing/busy
+locks, connection overrides, changed configuration, incomplete create history,
+unsafe key/pointer/instance artifacts, foreign domains/networks/interfaces and
+controller-address aliases. All native backend observations are mocked; helper
+allocation/save/mkdir/resource-mutation/worker-stop paths are forbidden during
+those fixtures.
+
+The opt-in installed-config fixture uses existing minimum/current/next interpreters,
+with private role/base/.env/cache/state fixtures. It compares ordinary and
+existing-only installed parser results (including original PATH/TMPDIR/
+ANSIBLE_LOCAL_TEMP/ANSIBLE_LOG_PATH interpolation and `.env` overrides), observes source/base/env
+changes and refuses selector mismatches or missing state/inventory/cache paths.
+Before/after snapshots compare file bytes/modes/mtime and directory membership/
+modes outside transient scratch; directory timestamps and read atime are not
+forensic invariants. Existing external invocation/`.env` log sentinels stay
+unchanged; processing/dependency logs are confined to private scratch. Scratch
+cleanup (including logs on success/error), private child-log mode and fixed
+wrapper-argument rejection have separate focused tests. No VM, backend inventory, real retained Store, installs
+or shared-controller environment changes are involved.
+
+These checks are not runtime target/SSH identity acceptance; see
+the [action contract](docs/isolated-test-runs.md#existing-kvm-guest-target-validation-experimental).
+Full suites, concurrency, crash boundaries and authorized fresh-resource
+native acceptance remain tester-owned after review.
+
+The installed three-lane fixture is **explicit opt-in**, separate from portable
+units and wire-protocol tests:
+
+```bash
+IDARSI_TEST_INSTALLED_CONTROLLERS=1 PYTHONPATH=tests python -B -m unittest \
+  test_isolated_existing_config.InstalledBridgeTests -v
+```
+
+It requires all three already installed approved controller lanes. Explicitly
+requested missing/incompatible lanes fail with `BLOCKER/MISSING` or
+`BLOCKER/INCOMPATIBLE`; no tools are installed and real controller binding is
+not bypassed. Default discovery skips only this declared integration class.
+The clean-layout regression runs portable scratch/input-schema tests without
+any repository `.venv`, and checks that opting in there fails rather than skips.
+GitHub CI installs current Molecule globally for its ordinary effective-config
+cases; it does **not** provision or claim the three approved controller lanes.
+Its default checks retain portable coverage, not installed-lane acceptance.
+Use an existing approved `TMPDIR` when local workspace policy requires one;
+these commands do not require a workspace-specific temporary directory.
+
+The installed minimum-lane fixture lets ordinary Molecule create `state.yml`
+under umask 022 and verifies its genuine 0644 file is accepted unchanged.
+Separate tests cover finite safe Molecule-state modes (0600/0640/0644), unsafe
+modes, aliases, hardlinks, foreign ownership and size limits, without relaxing
+private helper/key file requirements. The public executable is also exercised
+without `-B` or bytecode environment flags in a cache-free source copy, on both
+refusal and a valid private mocked-config capabilities path.
+
 ## Controller binding with an existing environment alias
 
 The supervised config bridge compares canonical approved lane paths with the

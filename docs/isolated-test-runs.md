@@ -334,6 +334,93 @@ delete TUI state or clear another lease. Unit fixtures are not runtime proof.
 
 ## Dual-mode lifecycle and helper v1
 
+### Existing KVM guest target validation (experimental)
+
+Before a scenario mutates a KVM target, a cooperating local controller can ask
+the shared helper to validate its effective SSH connection against the existing
+generation. This action requires neither a TUI nor a role-local ownership
+implementation:
+
+```text
+scripts/scenario-context validate-guest --backend kvm --role ROLE --scenario SCENARIO --platform PLATFORM
+```
+
+Standard input is one UTF-8 JSON object, at most 16 KiB, with exactly
+`address`, `port`, `user`, and `identity_file`. Duplicate keys, trailing data,
+unknown/missing fields and noncanonical IP addresses are refused. `port` must
+be the JSON integer `22` (not a boolean or string). The user is the configured
+SSH login (`ssh_user`, default `molecule`), never the become identity. The key
+must be the current generation's canonical absolute `kvm_ed25519` path: an
+existing private, UID-owned, single-link regular file. Key contents are not
+read for this proof.
+
+Success is exit 0 and exactly these seven JSON fields:
+
+```json
+{"schema":"idarsi.scenario-context/guest-validation-v1","role":"/canonical/role","scenario":"kvm-validation","generation":"00000000-0000-4000-8000-000000000000","platform":"node","backend":"kvm","validated":true}
+```
+
+Refusal is nonzero, with no success object and a fixed diagnostic; connection
+inputs, manifests, configuration/environment values and native error output
+are not emitted. Podman and arbitrary proof/connection CLI parameters are
+not supported. All normal Molecule selector environment bindings must be
+present and match the installed controller's computed existing paths.
+
+The helper opens existing state only. Direct mode requires its already
+published private context pointer; partial supervised handoff never falls
+back to direct mode. Existing nonblocking pointer/resource locks protect the
+snapshot. Supervised validation uses an existing open admission gate and
+read-only ancestry proof, without registering new sessions, acquiring the
+parent supervisor lock or requiring the live Molecule worker to exit.
+Incomplete create operations, changed effective configuration, unsafe/stale
+instance mappings, ambiguous platforms/guests and unsupported historical
+shapes fail closed. No historical completion/readiness flags are synthesized.
+
+The expected instance mapping is derived from the allocated subnet and platform
+index by the same pure function used during creation, not trusted from the
+instance artifact. Fresh read-only native observations check the exact domain
+UUID/name/generation marker, all disk attachments and owned disk inodes,
+running state, its sole live interface, and the current owned network
+UUID/name/bridge/subnet. Controller addresses, including nonloopback aliases,
+are excluded. This is a point-in-time cooperating-helper assurance, **not
+cryptographic SSH peer/host-key attestation**, a malicious-local-user sandbox,
+or authorization for later resource mutation.
+
+The existing-only config bridge still uses installed Molecule's source/base
+merge, interpolation, migration and validation, not a generated-config-only
+shortcut. Ephemeral/inventory/state and applicable controller cache paths must
+already exist. Local subclasses refuse scenario/state/config writes.
+Molecule's non-authoritative `state.yml` may have mode 0600, 0640 or 0644,
+matching ordinary caller umasks. It must still be a canonical, UID-owned,
+single-link regular file, read without following aliases and within a fixed
+size limit; group/other write and execute permissions are refused. Its parsed
+flags do not supply ownership authority. Authoritative helper manifests,
+pointers, admission files, instance artifacts and SSH keys retain exact 0600
+requirements.
+Dependency temporary files are permitted only in a private 0700 scratch
+directory, removed on ordinary success/failure. A private fixed-argument
+`ansible-config dump` wrapper confines Ansible dependency temporary directories;
+original PATH/TMPDIR/ANSIBLE_LOCAL_TEMP/ANSIBLE_LOG_PATH presence and values are restored at
+upstream interpolation boundaries, before `.env` processing. Idempotent mkdir
+calls against explicitly prevalidated existing cache directories are allowed:
+this is **not a zero-filesystem-I/O or zero-mkdir-call contract**. Reads may
+update atime and scratch creation/removal changes its parent's metadata.
+Scratch uses the explicit existing absolute writable/searchable `TMPDIR`
+when supplied, otherwise the conventional Linux `/tmp` parent. An invalid
+explicit parent fails closed without initialization or fallback; no stdlib
+temporary-parent probe files are used. The original invocation's unset TMPDIR
+remains unset during scenario interpolation. The public entrypoint disables
+bytecode before importing helper modules, including on early refusal.
+
+Processing-phase parent logging and dependency-child logging use fixed private
+scratch paths. The fixed dump-only wrapper sets umask 077 before executing
+the approved tool, so dependency logs are private and removed with scratch.
+Scenario interpolation still observes the invocation's original log setting
+and legitimate `.env` overrides, not those scratch paths. Installed three-lane
+fixtures verify unchanged external log sentinels on success and refusal.
+Review/security and authorized native runtime qualification remain required;
+source/config fixtures are not real guest-target acceptance.
+
 The **same managed scenario** supports ordinary `molecule test`, `create`,
 `converge`, `verify`, and `destroy`, without a wrapper or TUI. Activate a
 compatible controller and set `IDARSI_TEST_ENVIRONMENT` to a checkout supplying

@@ -36,6 +36,11 @@ def parse_configuration(role: Path, scenario: str, environment: dict, direct: bo
         except json.JSONDecodeError:
             reason = "empty" if not response.strip() else "malformed"
             raise RunError("Molecule config bridge returned " + reason + " JSON response") from None
+    return validate_configuration(data, source)
+
+
+def validate_configuration(data, source):
+    """Shared postvalidation, independent of how installed Molecule was invoked."""
     if not isinstance(data, dict):
         raise RunError("Scenario config must be a mapping")
     if data.get("driver", {}).get("name") != "default":

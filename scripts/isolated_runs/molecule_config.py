@@ -10,6 +10,20 @@ import os
 from pathlib import Path
 import sys
 
+if __name__ == "__main__" and "--existing-only" in sys.argv:
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    try:
+        from isolated_runs.existing_config import bridge_main
+
+        if len(sys.argv) != 4 or sys.argv[2] != "--existing-only":
+            raise ValueError("Invalid private bridge arguments")
+        bridge_main(sys.argv[1], sys.argv[3])
+    except Exception:
+        print("Existing configuration bridge refused", file=sys.__stderr__)
+        raise SystemExit(1) from None
+    raise SystemExit(0)
+
 from molecule.config import Config
 from molecule.shell import LOCAL_CONFIG
 

@@ -20,7 +20,7 @@ from .processes import boot_id, members, stop_workers
 from .state import RunError, existing_lock
 
 PROTOCOL = "network-tail-v1"
-BACKEND_SOURCE = "0e7ed079bbda7e4e1132ee8ef05c9d536ca009a17e1d72333d40a457c3c1e3bc"
+BACKEND_SOURCE = "55c06ccfe8b42e9889d64475a714213f531eb369a6e7f4dc7ad49d799f9e5a9b"
 CONTROLLERS = {
     "ansible-min": ((3, 9), "2.15.13", "6.0.3"),
     "ansible-current": ((3, 12), "2.20.8", "26.8.0"),
