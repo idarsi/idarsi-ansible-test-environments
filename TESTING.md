@@ -1,5 +1,28 @@
 # Testing
 
+## Future controller-binding and normal network-reference checks
+
+From the existing approved controller (no installs or new venv):
+
+```bash
+source .venv/ansible-current/bin/activate
+python -B -m unittest discover -s tests -p 'test_isolated_config_protocol.py' -v
+python -B -m unittest discover -s tests -p 'test_isolated_network.py' -v
+```
+
+Bridge fixtures mock Molecule's filtered exports and actual process bindings:
+current/next capture, scenario override refusal, unrelated-secret omission,
+normal interpreter symlinks, missing/conflicting supervised activation before
+allocation/workers, and direct missing-key compatibility. Network fixtures mock
+all backend/kernel queries: two persistent shutoff dangling names across four
+distinct target networks, denied live/active-inactive/unknown-state/actual/extra
+source forms, later owned references, collisions/duplicates/missing bridges,
+and two independently fresh snapshots with changed facts or query failures.
+These are source-level tests, not backend acceptance or historical cleanup.
+The tester owns full suites, native libvirt feature-baseline checks on supported
+host lanes, and any separately authorized fresh-resource runtime validation.
+No historical manifests or retained resources need to be read or modified.
+
 ## Interrupted network-tail recovery checks
 
 Use an already activated approved shared controller; do not create a worktree

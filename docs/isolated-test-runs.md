@@ -413,6 +413,20 @@ required. **Both backend discovery commands must work**, even when running
 only one backend. Missing tools, permission errors and malformed discovery
 results fail closed. Do not install another venv for this launcher.
 
+For future supervised allocations the configuration bridge validates its own
+executing interpreter against the activated controller. Actual process
+`IDARSI_TEST_ENVIRONMENT` must identify this helper checkout and actual
+`VIRTUAL_ENV` must identify its canonical `.venv/ansible-min`,
+`.venv/ansible-current` or `.venv/ansible-next` prefix, matching `sys.prefix`
+and a real virtual environment. Normal venv interpreter symlinks are supported.
+Missing/conflicting activation fails before allocation. The bridge copies
+Molecule's filtered `config.env` and overlays **only these two actual process
+keys** when present; unrelated process environment is not serialized. Scenario
+values cannot replace observed process bindings. Direct Molecule execution
+does not require these supervised activation bindings and does not synthesize
+missing keys. This fixes future records only: no historical manifest is
+backfilled or reinterpreted as measured activation.
+
 The guarantee is for concurrent cooperating runs under **one Unix user on one
 host**, including different clones and both backends. All clones use
 `~/.idarsi-test-runs`, with the home directory resolved from the Unix account
@@ -622,6 +636,38 @@ bridge, kernel alternative interface names and direct-device bridge masters
 all count as dependencies. Unresolvable or unsupported interface source forms
 fail closed. A same-name replacement or changed network configuration is never
 treated as permission to destroy a bridge.
+
+Normal owned-network cleanup has one narrow unresolved-reference exception:
+explicit inactive XML of a confirmed persistent, non-active foreign domain
+whose C-locale `domstate` is exactly `shut off`, with a name-only
+`<source network='...'>`, no source children/extra attributes and no `actual`
+anywhere in the domain. The name must differ from the validated target
+name/UUID and have zero name **and** UUID matches in a complete fresh network
+inventory. Known owned-domain identities remain ineligible. Libvirt resolves
+this source by name; UUID matches are conservative collision guards, not an
+alternative lookup rule. All later interfaces are still checked. Active domains'
+inactive XML, unknown/paused/transitional states, missing context, ambiguous or
+malformed inventories and resolved networks lacking an unambiguous bridge deny.
+
+Before normal `net-destroy`, two independent full read-only snapshots must agree:
+domain/network inventories, active/persistent membership, exact domain states,
+live/persistent XML, target configuration and fresh kernel-link facts. Failure
+or change denies destruction. The supported host baseline remains native
+distribution libvirt on Rocky Linux 10 and Fedora 43/44 (no alternate repository
+or tool upgrade): it must provide plain `virsh domstate`, UUID list filters and
+inactive domain/network XML, as documented by the
+[upstream virsh manual](https://www.libvirt.org/manpages/virsh.html#domstate).
+The helper uses `LC_ALL=C` and does not depend on `domstate --reason`.
+Unsupported commands fail closed; host-lane runtime verification remains
+tester-owned.
+
+The shared graph lock coordinates cooperating helpers only. Two snapshots are
+not an atomic libvirt transaction: trusted external administrators must keep
+domain/network definitions and host links quiescent across discovery and
+destruction. This is not sandboxing or protection against malicious same-UID
+actors. Recovery callers do **not** opt into this exception; incomplete-operation
+guards and recovery policy are unchanged. These source fixes authorize no
+historical retry and claim no cleanup of retained resources.
 
 ## State, cancellation and recovery
 

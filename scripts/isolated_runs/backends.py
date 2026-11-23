@@ -536,7 +536,24 @@ class Backend:
                         matches[0].findtext("name") != intent["name"]
                     ):
                         raise RunError("Libvirt network was replaced")
-                    assert_network_unused(matches[0], intent, self.data["subnet"], networks)
+                    first = assert_network_unused(
+                        matches[0], intent, self.data["subnet"], networks,
+                        allow_inactive_dangling=True,
+                        owned_domain_ids=[guest["id"] for guest in self.data.get("guests", [])],
+                    )
+                    fresh = libvirt_networks()
+                    targets = [root for root in fresh if (
+                        root.findtext("uuid") == intent["id"] or root.findtext("name") == intent["name"]
+                    )]
+                    if len(targets) != 1:
+                        raise RunError("Owned network changed between dependency snapshots")
+                    second = assert_network_unused(
+                        targets[0], intent, self.data["subnet"], fresh,
+                        allow_inactive_dangling=True,
+                        owned_domain_ids=[guest["id"] for guest in self.data.get("guests", [])],
+                    )
+                    if first != second:
+                        raise RunError("Network dependencies changed between snapshots")
                     command(VIRSH + ["net-destroy", intent["id"]])
                     if any(root.findtext("uuid") == intent["id"] for root in libvirt_networks()):
                         raise RunError("Network remains defined; not removing a persistent definition")
