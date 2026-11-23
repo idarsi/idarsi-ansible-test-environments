@@ -18,6 +18,12 @@ controller-address aliases. All native backend observations are mocked; helper
 allocation/save/mkdir/resource-mutation/worker-stop paths are forbidden during
 those fixtures.
 
+Bridge fixtures deliberately omit `linkinfo` from ordinary `ip -j link show`.
+Guest validation separately queries only its owned bridge with `ip -d -j link
+show dev BRIDGE`, requires bridge kind, and matches its exact name/index/MAC to
+ordinary discovery. Missing/ambiguous/malformed or replaced observations refuse.
+Ordinary network cleanup snapshots retain their existing nondetailed query.
+
 The opt-in installed-config fixture uses existing minimum/current/next interpreters,
 with private role/base/.env/cache/state fixtures. It compares ordinary and
 existing-only installed parser results (including original PATH/TMPDIR/

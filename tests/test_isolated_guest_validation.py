@@ -214,8 +214,20 @@ class GuestTests(unittest.TestCase):
         )
         self.state = "running"
         self.addresses = [{"addr_info": [{"family": "inet", "local": "127.0.0.1"}]}]
+        # Ordinary ip -j output does not include linkinfo on the qualified host.
+        self.normal_link = {
+            "ifindex": 1, "ifname": self.network.find("bridge").get("name"),
+            "address": "52:54:00:12:34:56",
+        }
+        self.detailed_links = [{
+            **self.normal_link, "linkinfo": {
+                "info_kind": "bridge", "info_data": {"hello_timer": 1.0},
+            },
+        }]
+        self.queries = []
 
     def query(self, argv, **kwargs):
+        self.queries.append(list(argv))
         operation = argv[3] if argv[0] == "virsh" else None
         if operation == "list":
             return self.data["guests"][0]["name"] if "--name" in argv else self.data["guests"][0]["id"]
@@ -230,10 +242,9 @@ class GuestTests(unittest.TestCase):
         if argv == ["ip", "-j", "address", "show"]:
             return json.dumps(self.addresses)
         if argv == ["ip", "-j", "link", "show"]:
-            return json.dumps([{
-                "ifindex": 1, "ifname": self.network.find("bridge").get("name"),
-                "linkinfo": {"info_kind": "bridge"},
-            }])
+            return json.dumps([self.normal_link])
+        if argv == ["ip", "-d", "-j", "link", "show", "dev", self.normal_link["ifname"]]:
+            return json.dumps(self.detailed_links)
         self.fail("Unexpected resource command: " + repr(argv))
 
     def invoke(self):
@@ -262,6 +273,37 @@ class GuestTests(unittest.TestCase):
         for mode in (0o600, 0o640, 0o644):
             (self.ephemeral / "state.yml").chmod(mode)
             self.assertTrue(self.invoke()["validated"])
+
+    def test_bridge_kind_uses_targeted_details_bound_to_ordinary_identity(self):
+        self.assertNotIn("linkinfo", self.normal_link)
+        self.assertTrue(self.invoke()["validated"])
+        self.assertIn(["ip", "-j", "link", "show"], self.queries)
+        self.assertIn([
+            "ip", "-d", "-j", "link", "show", "dev", self.normal_link["ifname"],
+        ], self.queries)
+
+    def test_unknown_or_mismatched_detailed_bridge_is_refused(self):
+        valid = copy.deepcopy(self.detailed_links[0])
+        for details in (
+            None, {}, [], [valid, valid], ["not-a-link"], [{}],
+            [{**valid, "ifname": "foreign"}],
+            [{**valid, "ifindex": 2}], [{**valid, "ifindex": True}],
+            [{**valid, "ifindex": 1.0}],
+            [{**valid, "address": "52:54:00:aa:bb:cc"}],
+            [{key: value for key, value in valid.items() if key != "address"}],
+            [{**valid, "linkinfo": None}], [{**valid, "linkinfo": {}}],
+            [{key: value for key, value in valid.items() if key != "linkinfo"}],
+            [{**valid, "linkinfo": {"info_kind": "tun"}}],
+        ):
+            self.detailed_links = details
+            with self.subTest(details=details), self.assertRaises(RunError):
+                self.invoke()
+
+    def test_missing_or_malformed_ordinary_bridge_address_is_refused(self):
+        for address in (None, "", 42, "not-a-mac"):
+            self.normal_link["address"] = address
+            with self.subTest(address=address), self.assertRaises(RunError):
+                self.invoke()
 
     def test_connection_overrides_and_unknown_platform_refused(self):
         for key, value in (("address", "192.0.2.1"), ("port", 2222), ("user", "root"), ("identity_file", str(self.artifact))):

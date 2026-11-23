@@ -141,7 +141,24 @@ def observations(backend: Backend, guest: dict, address: str) -> None:
         raise RunError("Guest live interface is not the owned network")
     links = InterfaceReferences(bridge, intent, networks)
     links.load_links()
-    if links.links[bridge].get("linkinfo", {}).get("info_kind") != "bridge":
+    ordinary = links.links[bridge]
+    # Keep ordinary cleanup snapshots unchanged. Only this target proof needs
+    # detailed linkinfo, and it must describe the same fresh kernel identity.
+    details = strict_json(command(["ip", "-d", "-j", "link", "show", "dev", bridge]))
+    if not isinstance(details, list) or len(details) != 1 or not isinstance(details[0], dict):
+        raise RunError("Owned bridge observation is incomplete")
+    detailed = details[0]
+    if (
+        ordinary.get("ifname") != bridge
+        or not isinstance(ordinary.get("address"), str)
+        or not re.fullmatch(r"[0-9a-f]{2}(?::[0-9a-f]{2}){5}", ordinary["address"])
+        or detailed.get("ifname") != bridge
+        or type(detailed.get("ifindex")) is not int
+        or detailed["ifindex"] != ordinary["ifindex"]
+        or detailed.get("address") != ordinary["address"]
+        or not isinstance(detailed.get("linkinfo"), dict)
+        or detailed["linkinfo"].get("info_kind") != "bridge"
+    ):
         raise RunError("Owned bridge observation is incomplete")
     target = ipaddress.ip_address(address)
     if target.is_loopback or target.is_unspecified or target.is_multicast:
