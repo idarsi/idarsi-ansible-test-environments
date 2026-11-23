@@ -1,5 +1,148 @@
 # Shared direct and supervised test runs (experimental)
 
+## Retained empty network-tail maintenance
+
+`reconcile-retained-tail` is a **separate**, narrowly scoped same-boot command;
+it does not widen `recover-destroy`, ordinary cleanup or mutation-seal rules.
+It is implemented with synthetic validation, not yet runtime-qualified by these
+tests. Review, security review and separately authorized tester execution must
+precede any real dry-run or apply.
+
+Use the original canonical helper and its bound current/next controller:
+
+```bash
+scripts/test-run reconcile-retained-tail RUN_UUID --operation DESTROY_UUID --dry-run
+# Inspect the bounded canonical JSON, assumptions and exact plan_digest first.
+scripts/test-run reconcile-retained-tail RUN_UUID --operation DESTROY_UUID \
+  --apply --plan PLAN_DIGEST --accept-profile exact-uuid-destroy-v1
+```
+
+Full canonical run/operation UUIDs are required, never prefixes. There is no
+bulk mode, caller proof JSON, custom command, URI override, hook override,
+reboot, daemon restart, guest/storage cleanup, undefine, helper kill or firewall
+flush. No four run identities are embedded in the implementation: the operator
+selects each exact target. Authorization for four known empty network tails
+does **not** authorize this profile for three other retained disk/guest/create
+tails, nor establish an all-seven cleanup result.
+
+Only a supervised KVM `sealed-v1`/`session-v1` manifest with `guests=[]`, closed
+independent admission gate, all previous operations completed and one last
+incomplete `destroy`/`supervisor-cleanup` qualifies. Unknown fields/protocols,
+old manifest forms, pending/probe/guest/recovery extras, persistent/replaced
+networks, foreign references or missing original generated XML fail closed.
+Both historical controller annotations may be absent in either canonical
+current/next lane **under this explicit profile only**; conflicts still refuse.
+The executing source/interpreter/tooling are measured, not historical attestation.
+
+### Fixed platform and accepted assumptions
+
+Initial policy is only Fedora 44, `libvirt-daemon-driver-network` build
+`12.0.0-3.fc44`, source RPM `libvirt-12.0.0-3.fc44.src.rpm`,
+`/usr/bin/virtnetworkd` and the packaged network driver library. Their current
+file SHA256 digests must match RPM database metadata; daemon version and active
+service birth identity/ExecStart must match. Service private network/users/mounts,
+namespace path, root image/directory and namespace joins are disallowed.
+These are installed-file/service measurements, **not cryptographic running-image
+attestation, a signature chain, or a portable libvirt guarantee**.
+
+`--accept-profile exact-uuid-destroy-v1` explicitly accepts both assertions:
+
+1. Normal packaged Fedora/libvirt host runtime and controller share the same
+   host network namespace.
+2. The packaged running daemon/driver and audited historical helper path are
+   trusted, with no current/historical custom network hooks or external
+   automation capable of later creation, UUID reuse or name-based bridge cleanup.
+
+The plan and durable maintenance record label these as
+`operator-accepted-profile-contract`, never measured historical facts. Unreadable
+`/etc/libvirt/hooks` (including the expected root-only directory) is an
+assertion-backed observation, not proof of hook absence. Any visible hook
+content contradicts the profile and refuses. A valid observable namespace
+mismatch likewise refuses; an unreadable/empty/invalid daemon namespace link
+is **unknown**, never equal identity, and uses the accepted host assertion.
+There is no `/proc/1` identity prerequisite for this separate profile.
+
+### Settlement, retries and limited claim
+
+Dry-run acquires existing locks and makes fixed read-only package/service/
+libvirt/kernel queries; it creates no Store/locks, writes no audit/manifest,
+closes no gate, spawns no maintenance worker and signals no resource process.
+It does not run `virsh version --daemon` or activate qemud for version evidence.
+The canonical digest binds original run/operation/history/workers/network/XML,
+boot, executing controller/source and qualified runtime/profile. Current network
+observations are separate from that immutable plan. A newly appended
+maintenance worker does not change its original-worker binding.
+
+Under supervisor then resources locks, **before any manifest write**, the
+helper requires every recorded old identity absent and every recorded SID empty
+on the original/current boot, with full PID visibility. PID reuse, unreadable
+identity/session metadata and live bounded writers refuse; no arbitrary opaque
+process is killed or assumed cancelled. This is an audited no-detach userspace
+path/closed-gate/session/lock argument, not a universal orphan-process proof.
+Residual daemon requests are permitted only as exact-UUID destruction of the
+same never-reused network. The profile relies on libvirt 12 network-object-lock
+serialization, not a fictitious global RPC drain.
+
+The durable additive `retained_tail_maintenance` journal preserves original
+operations, missing seal, old worker entries, original network intent, plan/
+digests and attempt UUID/phases/errors. Existing gated spawn appends a new
+maintenance worker; resources are released before waiting. That private worker
+uses a private acquisition-only wait of at most ten monotonic seconds to bridge
+the gate-open/resource-release handoff. It pins the existing lock inode and
+retries only lock-busy acquisition; missing/replaced/unsafe locks and exceptions
+from the protected body are never retried. No manifest write or backend query
+occurs while waiting. Ordinary spawn and ordinary lock semantics are unchanged.
+After acquiring resources it
+reproves its exact birth/session admission, current profile, active transient
+generated UUID/name/bridge/subnet XML and two fresh guard-2 snapshots, then calls
+only existing `Backend.destroy_network`. It never calls guest destruction or
+retries/completes the original operation.
+
+After actual successful worker exit, the parent independently reproves unchanged
+qualified context/original history, empty original **and maintenance** sessions,
+and two fresh complete libvirt inventories proving UUID **and name** absent and
+the generated bridge absent in the profile-trusted host view. Worker-authored
+`resources_verified` alone is insufficient. The parent first saves
+`settlement_verified` while status remains nonterminal, including attempt/worker,
+plan, boot, successful exit and physical-settlement evidence. That save **must
+return successfully including directory fsync** before terminal publication.
+Both this manifest and the subsequent terminal candidate contain the evidence;
+this is a versioned record in the same cooperative local manifest, not an
+independent immutable sidecar or protection against arbitrary filesystem
+corruption.
+
+With resources still held and graph released, allocator lock is acquired last
+to publish `completed`, `network=None`, `status=cleaned`. Before this terminal
+publication, failure means **terminal release was not attempted**; all intended
+earlier writes have nonterminal status. A terminal-save exception instead
+returns nonzero `terminal_commit_unconfirmed`, explicitly reporting that the
+allocator **may already be released**: atomic replace may be visible before
+directory fsync fails. No speculative rollback is attempted. Physical settlement
+was already authoritatively proved, but neither durable publication nor a held
+lease may be promised from that error.
+
+Retry rereads the actual manifest under locks and uses immutable maintenance
+intent even if `network` was cleared. A valid nonterminal parent-verified attempt
+can finish without another worker, but must repeat **all current proofs** and
+successfully save verification again before terminal publication. Even visible
+`cleaned` after an uncertain commit needs fresh UUID/name/bridge/context/session
+proof and a successful terminal republish/fsync before success is confirmed.
+Saved verification is not reusable resource authority. Malformed, unreadable or
+conflicting state blocks, never triggers reconstruction or blind overwrite;
+repeated I/O failure remains unresolved. Changed boot/controller/source/runtime
+qualification blocks the old plan.
+
+The resulting claim is **normal libvirt network teardown plus UUID/name/owned
+bridge absence under the two assertions**. It does not claim cross-UID executable
+absence, independently measured firewall cleanliness, historical hook absence or
+universal cancellation. Native `inspect` remains version-1 compatible and can
+report `cleaned`; ordinary incomplete-operation guards remain strict. TUI
+acknowledgement is a separate tester-owned action only after exact native
+`cleaned`/quiescent verification; after `terminal_commit_unconfirmed`, a fresh
+successful authorized reconciliation/republish must precede acknowledgement.
+Visible `cleaned` alone is not a directory-fsync receipt. Never blindly
+acknowledge an error; the helper neither acknowledges nor changes TUI state.
+
 ## Interrupted network-tail recovery
 
 Use the **original canonical helper and original activated controller**, never
@@ -48,7 +191,7 @@ absence-only reconciliation, never same-boot recovery or teardown.
 Same-boot recovery requires an audited actual running daemon/loaded driver/vendor
 profile **and** authoritative historical no-detaching-hook evidence. Installed
 virsh version, current hook absence and operator confirmation are insufficient.
-This release has no accepted historical receipt/profile; that route reports
+`recover-destroy` has no accepted historical receipt/profile; that route reports
 `historical_hook_receipt_missing`, never a fictitious RPC drain.
 
 The supported route requires the current kernel boot to differ from **every**
@@ -82,7 +225,7 @@ and validate it freshly; establish that postboot read-only checks can succeed.
 The filesystem allowlist alone does not certify administrator retention policy.
 A reboot interrupts host-wide work and requires separate explicit approval.
 Preparation and ordinary owned-test stopping do not grant it. Same-boot legacy
-runs remain blocked now.
+runs remain blocked in `recover-destroy`.
 
 ### Absence-only reconciliation and audit history
 
@@ -149,13 +292,15 @@ the postboot branch unavailable; readiness must establish this before a reboot
 is proposed. It is not permission to stop foreign helpers or escalate privileges.
 
 No new teardown/hook executes, so a current **mutation** driver profile is not
-needed for this branch. There is deliberately **no approved surviving-network
+needed for this branch. `recover-destroy` deliberately has **no surviving-network
 teardown profile**: a present network reports
 `current_mutation_profile_unavailable`, without `net-destroy`, `net-undefine`,
 name-based helper kills or ad hoc cleanup. Future teardown requires separately
 reviewed driver/vendor correspondence, synchronous hook policy, pre-erasure
 birth/pidfd-pinned helper ownership and actual helper/kernel/firewall termination.
-API success or UUID absence alone cannot supply that evidence.
+API success or UUID absence alone cannot supply that evidence. The separate
+assertion-based `reconcile-retained-tail` contract above does not change these
+strict boot-fenced absence-only requirements.
 
 Apply independently repeats proof: supervisor authority, additive durable intent,
 closed admission/final original worker journal, canonical session stopping/empty

@@ -102,8 +102,8 @@ def package_origin(location: Path, prefix: Path, python_version: tuple) -> Path:
     return origin
 
 
-def executing_context() -> dict:
-    """Measure actual executing modules and approved interpreter, never env claims."""
+def _executing_context(namespace_check) -> dict:
+    """Shared measurement; callers must supply their own namespace policy."""
     root = trusted_path(REPO)
     prefix = Path(sys.prefix)
     if prefix.parent != root / ".venv" or prefix.name not in CONTROLLERS:
@@ -165,7 +165,7 @@ def executing_context() -> dict:
         if distribution.version != expected:
             raise RunError("approved_controller_tooling_unproven")
         origins[package] = str(origin)
-    namespace_context()
+    namespace_check()
     return {
         "root": str(root), "prefix": str(prefix), "lane": prefix.name,
         "executable": str(executable), "interpreter_target": str(target),
@@ -176,6 +176,11 @@ def executing_context() -> dict:
         "package_origins": origins,
         "sources": sources,
     }
+
+
+def executing_context() -> dict:
+    """Measure the strict absence-recovery context, including init namespaces."""
+    return _executing_context(namespace_context)
 
 
 def trusted_context(data: dict) -> dict:

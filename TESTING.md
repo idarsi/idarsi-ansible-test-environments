@@ -1,5 +1,63 @@
 # Testing
 
+## Retained empty network-tail profile checks
+
+Use the existing approved controller, without installs:
+
+```bash
+.venv/ansible-current/bin/python -B -m unittest discover -s tests -p 'test_retained_tail*.py' -v
+```
+
+Synthetic private Stores and mocked driver/package/service/procfs fixtures cover
+non-writing dry-run, explicit acceptance/plan binding, exact same-boot empty-tail
+eligibility, missing current/next historical annotations, writer/PID-reuse/
+session/gate refusal, transient generated XML and repeated dependency guards,
+UUID/name/bridge absence, profile/version/service/hook contradictions,
+gated worker admission, acquisition-only bounded lock waiting, lock replacement/
+timeout/body-error refusal, five preterminal write boundaries (before and after
+replace), and the separate terminal-publication boundary. Tests require a
+successful parent-authored nonterminal `settlement_verified` save before a
+terminal candidate containing the same evidence. Terminal-save failure reports
+`terminal_commit_unconfirmed`, with no rollback or promise of a retained lease;
+replace-visible `cleaned` is allowed. Retry tests reread both actual states,
+reprove current settlement and require successful terminal republish/fsync,
+including no-worker finalization from a parent-verified attempt. Further cases
+cover backend-cleared intent, unchanged original operation history/missing seal,
+unreadable/conflicting retry refusal and native cleaned inspection compatibility. A small
+serialized exact-UUID model documents why a delayed old destruction cannot
+create/reuse a network; it is **not live libvirt concurrency acceptance**.
+
+`exact-uuid-destroy-v1` is implemented only for the fixed Fedora 44/libvirt
+`12.0.0-3.fc44` profile and requires two **operator assumptions**, not measured
+historical hook/namespace attestation. No real dry-run, backend call, retained
+state read, signal, recovery/apply or TUI acknowledgement belongs to developer
+verification. Review/security review and tester-owned authorized runtime
+qualification remain required. This profile is for the four separately selected
+known empty network tails, not the three other disk/guest/create tails or an
+all-seven cleanup claim. See the
+[profile contract](docs/isolated-test-runs.md#retained-empty-network-tail-maintenance).
+
+The actual-child handoff fixture is **tester-owned** and skipped by default:
+
+```bash
+IDARSI_TEST_RETAINED_CHILD_HANDOFF=1 .venv/ansible-current/bin/python -B \
+  -m unittest discover -s tests -p 'test_retained_tail_handoff.py' -v
+```
+
+It uses only a real gated owned child and private temporary lock/marker files,
+not libvirt or retained user resources. The readiness marker records actual lock
+acquisition entry while the parent still holds the lock, not merely child startup.
+The opt-in `test_retained_tail_process.py` suite additionally uses private
+synthetic Stores for a real ten-second busy deadline, unsafe/replaced inode and
+body-exception refusal, SIGKILL after terminal replace before directory fsync,
+and two consecutive terminal directory-fsync I/O errors with independent
+concurrent allocator readers. It verifies prior parent-authored nonterminal
+settlement, honest uncertainty, fresh retry proof and successful republish/fsync.
+Run all opt-in retained-tail cases with the same environment variable and
+`-p 'test_retained_tail*.py'`. These are process-death and injected I/O boundaries,
+not power-loss, host-filesystem corruption or live libvirt concurrency proof.
+The tester owns this acceptance after reviews.
+
 ## Future controller-binding and normal network-reference checks
 
 From the existing approved controller (no installs or new venv):
@@ -66,7 +124,7 @@ explicit multipath, malformed destinations/unresolved references and corruption
 during repeated verification, including original-seal/lease preservation and
 bounded CLI errors.
 
-There is **no approved teardown-driver profile**. Present networks always block;
+`recover-destroy` has **no teardown-driver profile**. Present networks always block;
 these tests do not claim RPC cancellation, helper termination or real recovery.
 Review and security review precede any real dry-run or maintenance preparation.
 Before requesting a host reboot, the tester must establish persistent state,

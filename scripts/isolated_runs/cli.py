@@ -357,6 +357,22 @@ def main(argv=None) -> int:
         "--prepare-maintenance", action="store_true",
         help="Write a current-host audit observation only; never reboot or clean resources",
     )
+    tail = commands.add_parser(
+        "reconcile-retained-tail",
+        help="Exact empty supervised network-tail maintenance under an accepted fixed profile",
+    )
+    tail.add_argument("run_id")
+    tail.add_argument("--operation", required=True)
+    tail_mode = tail.add_mutually_exclusive_group(required=True)
+    tail_mode.add_argument("--dry-run", action="store_true")
+    tail_mode.add_argument("--apply", action="store_true")
+    tail.add_argument("--plan", help="Exact canonical dry-run plan digest, required for apply")
+    tail.add_argument("--accept-profile", choices=("exact-uuid-destroy-v1",))
+    tail_worker = commands.add_parser("_retained-tail-worker", help=argparse.SUPPRESS)
+    tail_worker.add_argument("run_id")
+    tail_worker.add_argument("--operation", required=True)
+    tail_worker.add_argument("--attempt", required=True)
+    tail_worker.add_argument("--plan", required=True)
     reap = commands.add_parser("reap", help="Explicit recovery; never age-based")
     mode = reap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
@@ -366,6 +382,47 @@ def main(argv=None) -> int:
     internal.add_argument("run_id")
     args = parser.parse_args(argv)
     os.umask(0o077)
+    if args.command in ("reconcile-retained-tail", "_retained-tail-worker"):
+        from . import retained_tail
+        from .recovery_host import canonical_uuid
+
+        identity = {}
+        try:
+            canonical_uuid(args.run_id)
+            canonical_uuid(args.operation)
+            identity = {"run_id": args.run_id, "operation": args.operation}
+            if args.command == "_retained-tail-worker":
+                canonical_uuid(args.attempt)
+                retained_tail.worker(
+                    Store.open_existing(), args.run_id, args.operation, args.attempt, args.plan,
+                )
+                return 0
+            if args.dry_run and (args.plan is not None or args.accept_profile is not None):
+                raise RunError("dry_run_does_not_accept_apply_options")
+            if args.apply and (not args.plan or not args.accept_profile):
+                raise RunError("plan_and_explicit_profile_acceptance_required")
+            store = Store.open_existing()
+            result = retained_tail.apply(
+                store, args.run_id, args.operation, args.plan, args.accept_profile,
+            ) if args.apply else retained_tail.inspect(store, args.run_id, args.operation)
+            print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+            return 0
+        except (RunError, OSError, ValueError, KeyError, TypeError, AttributeError, ET.ParseError) as exc:
+            reason = str(exc) if isinstance(exc, RunError) else "retained_tail_validation_failed"
+            if not re.fullmatch(r"[a-z][a-z0-9_]{0,79}", reason):
+                reason = "retained_tail_proof_failed"
+            unconfirmed = reason == "terminal_commit_unconfirmed"
+            result = {
+                **identity, "eligible": False,
+                "outcome": "terminal_commit_unconfirmed" if unconfirmed else "blocked",
+                "blockers": [reason],
+            }
+            if unconfirmed:
+                result.update(allocator_may_already_be_released=True, fresh_inspection_required=True)
+            else:
+                result["lease_release_authorized"] = False
+            print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+            return 1
     if args.command == "recover-destroy":
         from . import recovery
         from .recovery_host import canonical_uuid
