@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from isolated_runs import cli, discovery, processes
+from isolated_runs import cli, context, discovery, processes
 from isolated_runs.backends import Backend, LABEL, validate_platforms
 from isolated_runs.state import RunError, Store, lock
 
@@ -265,6 +265,80 @@ class OwnershipTests(StoreFixture):
 
 
 class ValidationTests(unittest.TestCase):
+    @staticmethod
+    def platform(backend, name):
+        if backend == "podman":
+            return {"name": name, "image": "test", "pre_build_image": True}
+        return {"name": name, "image_path": __file__}
+
+    def test_logical_names_preserve_ascii_case_and_boundaries(self):
+        names = [
+            "A", "A_b-" + "x" * 36, "A" * 41, "A" * 45, "A_b-" + "x" * 59,
+            "podman-role-experimental-host-user-rocky10",
+            "podman-role-experimental-rhel9-preset-rocky10",
+        ]
+        for backend in ("podman", "kvm"):
+            for name in names:
+                with self.subTest(backend=backend, name=name):
+                    result = validate_platforms(
+                        backend, [self.platform(backend, name)], Path("/scenario"),
+                    )
+                    self.assertEqual(result[0]["name"], name)
+
+    def test_invalid_logical_names_refused(self):
+        for backend in ("podman", "kvm"):
+            for name in (
+                "A" * 64, None, 42, True, [], {}, "", "1node", "-node", "_node",
+                "a/b", "a\\b", "a.b", "a\n", "a\nb", "a;id", "$(id)", "a b",
+                "é", "aé", "Ａnode",
+            ):
+                with self.subTest(backend=backend, name=name), self.assertRaises(RunError):
+                    validate_platforms(backend, [self.platform(backend, name)], Path("/scenario"))
+
+    def test_platform_count_duplicates_and_backend_allowlists_unchanged(self):
+        for backend in ("podman", "kvm"):
+            platforms = [self.platform(backend, "node" + str(i)) for i in range(201)]
+            for count in (1, 200):
+                self.assertEqual(len(validate_platforms(
+                    backend, platforms[:count], Path("/scenario"),
+                )), count)
+            for invalid in ([], platforms, [platforms[0], platforms[0]], {}, None):
+                with self.subTest(backend=backend), self.assertRaises(RunError):
+                    validate_platforms(backend, invalid, Path("/scenario"))
+            wrong_option = {"vcpus": 2} if backend == "podman" else {"pre_build_image": True}
+            with self.assertRaisesRegex(RunError, "Unsupported platform options"):
+                validate_platforms(
+                    backend, [dict(platforms[0], **wrong_option)], Path("/scenario"),
+                )
+
+    def test_kvm_data_disk_limits_unchanged(self):
+        platform = self.platform("kvm", "A" * 63)
+        disks = [{"name": "disk" + str(i), "size_gb": 1} for i in range(26)]
+        for count in (0, 25):
+            self.assertEqual(len(validate_platforms(
+                "kvm", [dict(platform, data_disks=disks[:count])], Path("/scenario"),
+            )[0]["data_disks"]), count)
+        for invalid in (
+            disks, [{"name": "a" * 17, "size_gb": 1}],
+            [{"name": "root", "size_gb": 1}], [disks[0], disks[0]],
+            [{"name": "disk", "size_gb": True}],
+        ):
+            with self.subTest(disks=invalid), self.assertRaises(RunError):
+                validate_platforms("kvm", [dict(platform, data_disks=invalid)], Path("/scenario"))
+
+    def test_both_entry_paths_validate_before_allocation(self):
+        args = SimpleNamespace(role=str(Path(__file__).parent), scenario="validation", backend="podman")
+        config = {"platforms": [self.platform("podman", "A" * 64)]}
+        store = SimpleNamespace(allocate=unittest.mock.Mock())
+        with patch.object(cli, "parse_configuration", return_value=config), \
+                patch.object(cli.shutil, "which", return_value="/mock/tool"):
+            with self.assertRaisesRegex(RunError, "Platform name"):
+                cli.run(args, store)
+        with patch.object(context, "parse_configuration", return_value=config):
+            with self.assertRaisesRegex(RunError, "Platform name"):
+                context.resolved(args, store)
+        store.allocate.assert_not_called()
+
     def test_podman_common_prebuilt_scope(self):
         result = validate_platforms("podman", [{
             "name": "node", "image": "localhost/test:latest",
@@ -309,6 +383,46 @@ class ValidationTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 2)
             self.assertIn("Managed runs", result.stderr)
+
+
+class LongNameBackendTests(StoreFixture):
+    def test_exact_logical_names_and_uuid_physical_resources(self):
+        for backend_name in ("podman", "kvm"):
+            for name in (
+                "podman-role-experimental-host-user-rocky10",
+                "podman-role-experimental-rhel9-preset-rocky10", "A_b-" + "x" * 59,
+            ):
+                with self.subTest(backend=backend_name, name=name):
+                    data = self.allocate()
+                    data["backend"] = backend_name
+                    data["network"] = {"name": "itr-test", "id": "fixture"}
+                    backend = Backend(self.store, data)
+                    platform = validate_platforms(
+                        backend_name, [ValidationTests.platform(backend_name, name)], Path("/scenario"),
+                    )[0]
+                    (backend.directory / "kvm_ed25519").write_text("fixture key")
+                    with patch.object(backend, "network"), \
+                            patch.object(backend, "owned_container", return_value=None), \
+                            patch.object(backend, "owned_domain", return_value=None), \
+                            patch.object(backend.storage, "publish", side_effect=lambda *a, **kw: contextlib.nullcontext()), \
+                            patch.object(backend, "verify_disk"), \
+                            patch.object(backend, "disk_command") as disk_command, \
+                            patch("isolated_runs.backends.image_chain", return_value=[]), \
+                            patch("isolated_runs.backends.command", return_value='{"format":"qcow2"}') as command:
+                        instances = backend.create([platform])
+                    self.assertEqual(instances[0]["instance"], name)
+                    guest = data["guests"][0]
+                    self.assertEqual(guest["logical"], name)
+                    self.assertRegex(guest["name"], r"^itr-[0-9a-f]{32}$")
+                    calls = [call.args[0] for call in command.call_args_list]
+                    calls += [call.args[1] for call in disk_command.call_args_list]
+                    hostname = next(argv for argv in calls if "--hostname" in argv)
+                    self.assertEqual(hostname[hostname.index("--hostname") + 1], name)
+                    physical = next(argv for argv in calls if "--name" in argv)
+                    self.assertEqual(physical[physical.index("--name") + 1], guest["name"])
+                    if backend_name == "kvm":
+                        for disk in guest["disks"]:
+                            self.assertRegex(Path(disk["path"]).name, r"^itr-[0-9a-f]{32}\.qcow2$")
 
 
 class WorkerTests(StoreFixture):

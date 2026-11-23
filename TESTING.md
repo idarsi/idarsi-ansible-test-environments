@@ -1,5 +1,48 @@
 # Testing
 
+## Controller binding with an existing environment alias
+
+The supervised config bridge compares canonical approved lane paths with the
+actual activated interpreter prefix. A helper worktree may therefore reference
+an already approved environment through a local `.venv` directory symlink;
+this is a tooling alias, not a new environment or dependency installation.
+Never commit that alias or its machine-local target. Activate the original
+environment normally and explicitly bind `IDARSI_TEST_ENVIRONMENT` to the
+source checkout being tested; do not override `VIRTUAL_ENV` or `sys.prefix`.
+Missing/broken lane candidates approve nothing, without requiring unrelated
+lanes to be installed. Recovery's separate executing-context checks are unchanged.
+
+Focused mocked binding checks (no backend or real Molecule config execution):
+
+```bash
+PYTHONPATH=tests /path/to/approved-controller/bin/python -B -m unittest \
+  test_isolated_config_protocol.BridgeBindingTests -v
+```
+
+Fixtures cover ordinary and aliased lanes, real-prefix equality, wrong helper
+roots, missing activation, unapproved prefixes, system Python, missing/broken
+aliases, unrelated uninstalled lanes and executable-parent/file refusal.
+Actual supervised config cases on each controller lane remain tester-owned.
+
+## Logical platform-name compatibility checks
+
+Use the existing approved controller interpreter, without installs:
+
+```bash
+PYTHONPATH=tests /path/to/approved-controller/bin/python -B -m unittest \
+  test_isolated_runs.ValidationTests test_isolated_runs.LongNameBackendTests \
+  test_isolated_recovery_review.ExecutingContextTests -v
+```
+
+These focused fixtures cover both backends' 1-63 ASCII logical names,
+40/41/45/63 boundaries, the existing experimental names, 64-character and
+unsafe-input refusal, unchanged count/duplicate/option/data-disk constraints,
+validation before allocation in both entry paths, exact inventory/hostname
+arguments and UUID physical identities, and exact recovery source-pin refusal
+after source modification. Backend commands are mocked; private temporary
+Store files are not real generations or runtime hostname interoperability
+acceptance. Full suites and authorized runtime verification remain tester-owned.
+
 ## Retained empty network-tail profile checks
 
 Use the existing approved controller, without installs:

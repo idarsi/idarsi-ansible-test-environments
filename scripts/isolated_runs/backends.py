@@ -41,8 +41,8 @@ def validate_platforms(backend: str, platforms: list, scenario: Path) -> list:
                 set(item) - common - (podman if backend == "podman" else kvm),
             )))
         name = item.get("name")
-        if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,39}", name):
-            raise RunError("Platform name must be a safe logical inventory name")
+        if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,62}", name):
+            raise RunError("Platform name must be a safe logical inventory name of 1-63 ASCII characters")
         if name in names:
             raise RunError("Duplicate platform name")
         names.add(name)

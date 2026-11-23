@@ -172,7 +172,7 @@ class BridgeBindingTests(unittest.TestCase):
 
     def invoke(
         self, environment, prefix, *, supervised=True, config_env=None,
-        base_prefix="/fixture/system",
+        base_prefix="/fixture/system", executable=None,
     ):
         config = Mock()
         config.config_data = {"scenario": {"test_sequence": ["test"]}}
@@ -188,7 +188,7 @@ class BridgeBindingTests(unittest.TestCase):
                 )), \
                 patch.object(self.bridge.sys, "prefix", str(prefix)), \
                 patch.object(self.bridge.sys, "base_prefix", str(base_prefix)), \
-                patch.object(self.bridge.sys, "executable", str(prefix / "bin/python3")), \
+                patch.object(self.bridge.sys, "executable", str(executable or prefix / "bin/python3")), \
                 patch.object(self.bridge.sys, "__stdout__", io.StringIO()) as output, \
                 patch.object(self.bridge.sys, "__stderr__", io.StringIO()), \
                 patch.object(self.bridge, "ManagedConfig", return_value=config) as constructor:
@@ -214,6 +214,55 @@ class BridgeBindingTests(unittest.TestCase):
                 })
                 self.assertNotIn(PRIVATE, json.dumps(data))
                 self.assertEqual(config.env.get("VIRTUAL_ENV"), config_env.get("VIRTUAL_ENV"))
+
+    def test_approved_controller_alias_matches_real_prefix_for_each_lane(self):
+        shared = self.root / "approved-controllers"
+        shared.mkdir()
+        (self.root / ".venv").symlink_to(shared, target_is_directory=True)
+        for lane in ("ansible-min", "ansible-current", "ansible-next"):
+            prefix = self.controller(lane).resolve(strict=True)
+            for activation in (prefix, self.root / ".venv" / lane):
+                with self.subTest(lane=lane, activation=activation):
+                    environment = {
+                        "VIRTUAL_ENV": str(activation), "IDARSI_TEST_ENVIRONMENT": str(self.root),
+                    }
+                    data, _ = self.invoke(environment, prefix)
+                    self.assertEqual(data["_idarsi_effective_env"]["VIRTUAL_ENV"], str(activation))
+
+    def test_alias_binding_still_refuses_unapproved_or_unbound_controller(self):
+        shared = self.root / "approved-controllers"
+        shared.mkdir()
+        alias = self.root / ".venv"
+        alias.symlink_to(shared, target_is_directory=True)
+        prefix = self.controller("ansible-current").resolve(strict=True)
+        valid = {"VIRTUAL_ENV": str(prefix), "IDARSI_TEST_ENVIRONMENT": str(self.root)}
+        other = self.root / "unapproved"
+        (other / "bin").mkdir(parents=True)
+        (other / "bin/python3").symlink_to(sys.executable)
+        wrong_root = self.root / "wrong-helper"
+        wrong_root.mkdir()
+        for environment, actual, base, executable in (
+            ({**valid, "IDARSI_TEST_ENVIRONMENT": str(wrong_root)}, prefix, "/fixture/system", None),
+            ({"IDARSI_TEST_ENVIRONMENT": str(self.root)}, prefix, "/fixture/system", None),
+            (valid, other, "/fixture/system", None),
+            ({**valid, "VIRTUAL_ENV": str(other)}, other, "/fixture/system", None),
+            (valid, prefix, prefix, None),
+            (valid, prefix, "/fixture/system", other / "bin/python3"),
+            ({**valid, "VIRTUAL_ENV": "relative"}, prefix, "/fixture/system", None),
+        ):
+            with self.subTest(environment=environment, actual=actual), self.assertRaises(SystemExit):
+                self.invoke(environment, actual, base_prefix=base, executable=executable)
+        alias.unlink()
+        with self.assertRaises(SystemExit):
+            self.invoke(valid, prefix)
+        alias.symlink_to(self.root / "missing-controllers", target_is_directory=True)
+        with self.assertRaises(SystemExit):
+            self.invoke(valid, prefix)
+
+    def test_missing_or_broken_unrelated_lane_does_not_block_installed_lane(self):
+        prefix = self.controller("ansible-current")
+        (self.root / ".venv/ansible-next").symlink_to(self.root / "missing-lane")
+        self.invoke({"VIRTUAL_ENV": str(prefix), "IDARSI_TEST_ENVIRONMENT": str(self.root)}, prefix)
 
     def test_supervised_missing_or_conflicting_actual_bindings_fail_before_config(self):
         prefix = self.controller("ansible-current")

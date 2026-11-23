@@ -78,12 +78,17 @@ def validate_controller():
         reject("controller_binding_missing")
     try:
         helper_path, prefix = Path(helper), Path(activation)
+        approved_prefixes = set()
+        for lane in ("ansible-min", "ansible-current", "ansible-next"):
+            try:
+                approved_prefixes.add((root / ".venv" / lane).resolve(strict=True))
+            except FileNotFoundError:
+                # An uninstalled or dangling lane does not approve any prefix.
+                continue
         valid = (
             helper_path.is_absolute() and helper_path.resolve(strict=True) == root
             and helper_path.is_dir() and prefix.is_dir() and prefix.is_absolute()
-            and prefix.resolve(strict=True) in {
-                root / ".venv" / lane for lane in ("ansible-min", "ansible-current", "ansible-next")
-            }
+            and prefix.resolve(strict=True) in approved_prefixes
             and Path(sys.prefix).resolve(strict=True) == prefix.resolve(strict=True)
             and Path(sys.prefix).resolve() != Path(sys.base_prefix).resolve()
             and Path(sys.executable).absolute().parent.resolve() == prefix.resolve() / "bin"

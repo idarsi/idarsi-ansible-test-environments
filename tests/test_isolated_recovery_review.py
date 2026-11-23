@@ -537,6 +537,16 @@ class ExecutingContextTests(unittest.TestCase):
         self.target.write_text("# replacement fixture interpreter\n")
         self.assertNotEqual(result["interpreter_sha256"], recovery.executing_context()["interpreter_sha256"])
 
+    def test_actual_backend_source_pin_rejects_even_comment_only_modification(self):
+        source = self.root / "scripts/isolated_runs/backends.py"
+        original = source.read_bytes()
+        self.assertEqual(recovery.executing_context()["sources"]["backends"], recovery.BACKEND_SOURCE)
+        source.write_bytes(original + b"\n# fixture source modification\n")
+        with self.assertRaisesRegex(RunError, "unsupported_original_source_profile"):
+            recovery.executing_context()
+        source.write_bytes(original)
+        self.assertEqual(recovery.executing_context()["sources"]["backends"], recovery.BACKEND_SOURCE)
+
     def test_arbitrary_prefix_wrong_lane_python_or_interpreter_refuse(self):
         for attribute, value in (
             ("prefix", str(self.root / "arbitrary")),

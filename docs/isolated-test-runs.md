@@ -626,6 +626,25 @@ physical hostnames or addresses. The generated instance configuration maps
 logical names to private physical names (Podman exec connection) or private
 SSH addresses (KVM).
 
+For both backends, logical platform names contain **1-63 ASCII characters**:
+an ASCII letter first, then ASCII letters, digits, underscores or hyphens.
+Case and spelling are preserved without truncation in inventory and hostname
+arguments. This is logical-name validation, **not strict DNS validation**;
+underscores and uppercase letters remain supported. Both direct context and
+supervised CLI paths validate the entire platform list before allocation.
+Physical container, VM, network and disk identities remain UUID-derived,
+independent of logical name length. Legacy shell-launcher and data-disk field
+limits are unchanged; no capability or manifest schema changes are required.
+
+Scenarios with names longer than the previous 40-character limit require a
+helper checkout containing this change, including for ordinary direct Molecule
+execution. Publication of the reviewed helper dependency (including its
+controller-binding prerequisites) must precede downstream public commit pinning;
+an unpublished local branch is not a public compatible SHA. The recovery
+backend-source pin matches this exact source only: this change neither upgrades
+historical records nor authorizes maintenance-profile changes. Boundary and
+mocked argv tests are not full runtime hostname interoperability acceptance.
+
 ### Podman allowlist
 
 Each platform accepts only:
