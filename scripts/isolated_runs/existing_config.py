@@ -15,11 +15,13 @@ from typing import Iterator
 from .backends import REPO
 from .readonly import canonical, directory, read_file, read_molecule_state, strict_json
 from .state import RunError
+from .guest_refusal import GuestRefusal, checked, parse as parse_refusal, tagged
 
 ENVIRONMENT_KEYS = ("PATH", "TMPDIR", "ANSIBLE_LOCAL_TEMP", "ANSIBLE_LOG_PATH")
 LIMIT = 4 * 1024 * 1024
 
 
+@tagged("AUTHORITY_PARSE")
 def approved_controller(environment: dict) -> Path:
     prefix = Path(sys.prefix).resolve(strict=True)
     activation = environment.get("VIRTUAL_ENV")
@@ -50,6 +52,7 @@ def approved_controller(environment: dict) -> Path:
     return prefix
 
 
+@tagged("READONLY_STATE")
 def prevalidate(role: Path, ephemeral: Path, environment: dict) -> list:
     directory(role)
     directory(ephemeral)
@@ -100,6 +103,7 @@ def invocation_environment(original: dict) -> Iterator[None]:
                 os.environ[key] = value
 
 
+@tagged("READONLY_STATE")
 def scratch_parent(environment: dict) -> Path:
     """Select an existing Linux temp parent without gettempdir probe writes."""
     parent = canonical(Path(environment.get("TMPDIR", "/tmp")))
@@ -108,6 +112,7 @@ def scratch_parent(environment: dict) -> Path:
     return parent
 
 
+@tagged("READONLY_STATE")
 def parse_existing_configuration(role: Path, scenario: str, environment: dict, ephemeral: Path) -> dict:
     """No normal-parser temporary directory, initialization or producer writes."""
     prevalidate(role, ephemeral, environment)
@@ -132,21 +137,32 @@ def parse_existing_configuration(role: Path, scenario: str, environment: dict, e
             "ANSIBLE_LOG_PATH": str(scratch / "bridge.log"),
             "PYTHONDONTWRITEBYTECODE": "1",
         }
-        child = subprocess.run(
-            [sys.executable, "-B", str(REPO / "scripts/isolated_runs/molecule_config.py"),
-             str(role / "molecule" / scenario / "molecule.yml"),
-             "--existing-only", str(protocol)],
-            env=processing, cwd=role, capture_output=True, timeout=60, check=False,
-        )
-        if child.returncode or len(child.stdout) > LIMIT or len(child.stderr) > LIMIT:
-            raise RunError("Existing configuration bridge refused")
-        data = strict_json(child.stdout)
+        try:
+            child = subprocess.run(
+                [sys.executable, "-B", str(REPO / "scripts/isolated_runs/molecule_config.py"),
+                 str(role / "molecule" / scenario / "molecule.yml"),
+                 "--existing-only", str(protocol)],
+                env=processing, cwd=role, capture_output=True, timeout=60, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise GuestRefusal("PROCESS_SUPERVISION") from None
+        if len(child.stdout) > LIMIT or len(child.stderr) > LIMIT:
+            raise GuestRefusal("PROCESS_SUPERVISION")
+        if type(child.returncode) is not int:
+            raise GuestRefusal("UNKNOWN_REFUSAL")
+        if child.returncode:
+            if child.returncode < 0:
+                raise GuestRefusal("PROCESS_SUPERVISION")
+            if child.returncode == 1 and child.stdout in (b"", ""):
+                raise GuestRefusal(parse_refusal(child.stderr))
+            raise GuestRefusal("UNKNOWN_REFUSAL")
+        data = checked("AUTHORITY_PARSE", strict_json, child.stdout)
         if not isinstance(data, dict):
-            raise RunError("Invalid existing configuration response")
+            raise GuestRefusal("AUTHORITY_PARSE")
         # Reuse all normal shared-playbook, driver and shared-state postvalidation.
         from .cli import validate_configuration
 
-        return validate_configuration(data, role / "molecule" / scenario / "molecule.yml")
+        return checked("AUTHORITY_PARSE", validate_configuration, data, role / "molecule" / scenario / "molecule.yml")
 
 
 def install_guard(scratch: Path, caches: list) -> None:
@@ -166,14 +182,14 @@ def install_guard(scratch: Path, caches: list) -> None:
                 and stat.S_ISCHR(os.stat(path).st_mode)
             )
             if writing and not inside(path) and not devnull:
-                raise RunError("Unexpected bridge file write")
+                raise GuestRefusal("READONLY_STATE")
         elif event == "os.mkdir":
             path = Path(os.fsdecode(args[0])).absolute()
             if not inside(path) and not (path in caches and path.is_dir() and not path.is_symlink()):
-                raise RunError("Unexpected bridge directory creation")
+                raise GuestRefusal("READONLY_STATE")
         elif event in ("os.remove", "os.rmdir", "os.rename", "os.link", "os.symlink", "os.chmod", "os.truncate"):
             if not inside(args[0]) or (event in ("os.rename", "os.link", "os.symlink") and not inside(args[1])):
-                raise RunError("Unexpected bridge filesystem mutation")
+                raise GuestRefusal("READONLY_STATE")
         elif event == "subprocess.Popen":
             argv, environment = args[1], args[3]
             if argv == ["/sbin/ldconfig", "-p"]:
@@ -184,19 +200,20 @@ def install_guard(scratch: Path, caches: list) -> None:
                 or environment is None or environment.get("ANSIBLE_LOCAL_TEMP") != str(scratch / "ansible-local")
                 or environment.get("ANSIBLE_LOG_PATH") != str(scratch / "bridge.log")
             ):
-                raise RunError("Unexpected config dependency execution")
+                raise GuestRefusal("PROCESS_SUPERVISION")
 
     sys.addaudithook(audit)
 
 
+@tagged("AUTHORITY_PARSE")
 def bridge_main(source: str, protocol_path: str) -> None:
     """Private launch protocol; never exposed as guest-validation proof input."""
     sys.dont_write_bytecode = True
     os.umask(0o077)
-    protocol = strict_json(read_file(Path(protocol_path), LIMIT))
+    protocol = checked("AUTHORITY_PARSE", strict_json, checked("READONLY_STATE", read_file, Path(protocol_path), LIMIT))
     if set(protocol) != {"environment", "scratch", "ephemeral", "role"}:
         raise RunError("Invalid private bridge protocol")
-    scratch = directory(Path(protocol["scratch"]), private=True)
+    scratch = checked("READONLY_STATE", directory, Path(protocol["scratch"]), private=True)
     if Path(protocol_path).parent != scratch or Path(os.environ["TMPDIR"]) != scratch:
         raise RunError("Private scratch mismatch")
     original = protocol["environment"]
@@ -234,18 +251,18 @@ def bridge_main(source: str, protocol_path: str) -> None:
         def __init__(self, config):
             self._config = config
             self._state_file = self._get_state_file()
-            self._data = util.safe_load(read_molecule_state(Path(self._state_file), LIMIT).decode())
+            self._data = util.safe_load(checked("READONLY_STATE", read_molecule_state, Path(self._state_file), LIMIT).decode())
             if not isinstance(self._data, dict):
                 raise RunError("Missing existing Molecule state")
 
         def _write_state_file(self):
-            raise RunError("Existing state is read-only")
+            raise GuestRefusal("READONLY_STATE")
 
         def change_state(self, *args, **kwargs):
-            raise RunError("Existing state is read-only")
+            raise GuestRefusal("READONLY_STATE")
 
         def reset(self):
-            raise RunError("Existing state is read-only")
+            raise GuestRefusal("READONLY_STATE")
 
     class ExistingManagedConfig(Config):
         @cached_property
@@ -272,7 +289,7 @@ def bridge_main(source: str, protocol_path: str) -> None:
                 return super()._apply_env_overrides()
 
         def write(self):
-            raise RunError("Existing config is read-only")
+            raise GuestRefusal("READONLY_STATE")
 
     config = ExistingManagedConfig(
         source, args={

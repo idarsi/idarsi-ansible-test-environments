@@ -360,9 +360,46 @@ Success is exit 0 and exactly these seven JSON fields:
 {"schema":"idarsi.scenario-context/guest-validation-v1","role":"/canonical/role","scenario":"kvm-validation","generation":"00000000-0000-4000-8000-000000000000","platform":"node","backend":"kvm","validated":true}
 ```
 
-Refusal is nonzero, with no success object and a fixed diagnostic; connection
-inputs, manifests, configuration/environment values and native error output
-are not emitted. Podman and arbitrary proof/connection CLI parameters are
+Refusal is exit **1**, empty stdout, and exactly one JSON line on stderr:
+
+```json
+{"schema":"idarsi.scenario-context/guest-refusal-v1","code":"LOCK_BUSY"}
+```
+
+The object has exactly `schema` and `code`. The closed codes are:
+
+| Code | Checked boundary |
+| --- | --- |
+| `LOCK_BUSY` | Actual nonblocking existing-lock acquisition returned `recovery_lock_busy` |
+| `NATIVE_IDENTITY` | Existing generation, domain or disk binding |
+| `NETWORK_OBSERVATION` | Network, bridge, interfaces or unsafe/controller guest address |
+| `SSH_MAPPING` | Effective SSH connection or authoritative instance mapping |
+| `READONLY_STATE` | Existing path/file ownership, mode, alias, read or replacement guard |
+| `AUTHORITY_PARSE` | Input/schema/configuration/admission/controller authority parsing |
+| `PROCESS_SUPERVISION` | Existing-only bridge launch, timeout, signal or output bound |
+| `UNKNOWN_REFUSAL` | Unreviewed/untyped failure, or missing/malformed/legacy child diagnostic |
+
+These are categories, not root-cause claims. Only explicit local authoritative
+boundaries tag errors. Lock busy is distinguished only at acquisition, never by
+matching a body exception or a global message heuristic. Unsafe/replaced lock
+files are not busy. Unexpected exceptions are not stringified.
+
+The existing-only config child emits the same refusal envelope on its original
+stderr. Its parent propagates a category only for ordinary exit 1, empty stdout,
+and strict UTF-8 JSON of at most 512 bytes with exactly the known schema/code.
+Malformed, duplicate, extra-field, non-string/boolean, unstructured or unknown
+child data becomes `UNKNOWN_REFUSAL`; it is never copied into public output.
+The successful child config JSON and ordinary non-existing-only configuration/
+lifecycle behavior remain unchanged.
+
+Older role consumers still fail closed on nonzero exit; consumers of the new
+diagnostic must keep raw stderr censored and disclose only a validated closed
+category. No retry, serialization, lock-policy change, allocation or cleanup
+authority accompanies a category. This does not identify the cause of earlier
+generic refusals, whose internal information was not retained.
+
+Connection inputs, manifests, configuration/environment values and native error
+output are not emitted. Podman and arbitrary proof/connection CLI parameters are
 not supported. All normal Molecule selector environment bindings must be
 present and match the installed controller's computed existing paths.
 

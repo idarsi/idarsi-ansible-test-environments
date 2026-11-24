@@ -9,6 +9,13 @@ See the [recorded scope and remaining matrix](docs/isolated-test-runs.md#verific
 before migrating scenarios; this is not acceptance of every supported OS or
 controller line.
 
+Existing KVM guest validation has a finite, nonsecret
+[refusal protocol](docs/isolated-test-runs.md#existing-kvm-guest-target-validation-experimental).
+Success remains the same seven-key proof. Refusal remains exit 1 with empty
+stdout; stderr contains only a versioned category, never exception text.
+Older consumers still fail closed on nonzero exit. Categories identify checked
+boundaries, not an incident's root cause or permission to retry/bypass a guard.
+
 Interrupted supervised KVM **network-tail** destroys have an explicit
 [`recover-destroy` procedure](docs/isolated-test-runs.md#interrupted-network-tail-recovery).
 It preserves the original missing seal. Same-boot legacy recovery and teardown

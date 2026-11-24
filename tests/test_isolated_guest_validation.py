@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from isolated_runs import admission, context, existing_config, guest_validation as guest
 from isolated_runs.backends import Backend, kvm_instance
 from isolated_runs.state import RunError, Store, atomic_json, existing_lock
+from isolated_runs.guest_refusal import GuestRefusal, SCHEMA as REFUSAL_SCHEMA, emit, proof_lock
 
 
 class WireTests(unittest.TestCase):
@@ -59,7 +60,7 @@ class WireTests(unittest.TestCase):
                     contextlib.redirect_stderr(io.StringIO()) as errors:
                 self.assertEqual(guest.main(args), 1)
             self.assertEqual(output.getvalue(), "")
-            self.assertEqual(errors.getvalue(), "scenario-context: guest validation refused\n")
+            self.assertEqual(json.loads(errors.getvalue()), {"schema": REFUSAL_SCHEMA, "code": "AUTHORITY_PARSE"})
             validate.assert_not_called()
             store.assert_not_called()
 
@@ -337,8 +338,9 @@ class GuestTests(unittest.TestCase):
                 self.invoke()
         self.bridge_mock.assert_not_called()
         self.pointer.unlink()
-        with self.assertRaises(OSError):
+        with self.assertRaises(GuestRefusal) as refused:
             self.invoke()
+        self.assertEqual(refused.exception.code, "READONLY_STATE")
         self.bridge_mock.assert_not_called()
         os.environ["IDARSI_HANDOFF"] = "v1"
         with self.assertRaises(RunError):
@@ -379,8 +381,9 @@ class GuestTests(unittest.TestCase):
         (self.root / "linked-key").unlink()
         (self.ephemeral / "inventory").rmdir()
         self.bridge_mock.reset_mock()
-        with self.assertRaises(OSError):
+        with self.assertRaises(GuestRefusal) as refused:
             self.invoke()
+        self.assertEqual(refused.exception.code, "READONLY_STATE")
         self.bridge_mock.assert_not_called()
 
     def test_cli_success_is_only_fixed_seven_key_receipt(self):
@@ -464,6 +467,98 @@ class GuestTests(unittest.TestCase):
         atomic_json(self.store.directory(self.run_id) / "admission.json", {"version": 1, "id": self.run_id, "state": "closed"})
         with self.assertRaises(RunError):
             self.invoke()
+
+    def refusal(self, expected):
+        try:
+            self.invoke()
+        except Exception as error:
+            with contextlib.redirect_stderr(io.StringIO()) as output:
+                emit(error)
+            self.assertEqual(json.loads(output.getvalue()), {"schema": REFUSAL_SCHEMA, "code": expected})
+            self.assertEqual(len(output.getvalue().splitlines()), 1)
+            self.assertNotIn("fixture key", output.getvalue())
+            self.assertNotIn(str(self.root), output.getvalue())
+        else:
+            self.fail("Expected a refusal at the real owning boundary")
+
+    def test_refusal_codes_from_native_network_mapping_state_and_authority_boundaries(self):
+        original = self.domain.find("uuid").text
+        self.domain.find("uuid").text = str(uuid.uuid4())
+        self.refusal("NATIVE_IDENTITY")
+        self.domain.find("uuid").text = original
+        links = self.detailed_links
+        self.detailed_links = []
+        self.refusal("NETWORK_OBSERVATION")
+        self.detailed_links = links
+        original = self.supplied
+        self.supplied = {**original, "user": "foreign"}
+        self.refusal("SSH_MAPPING")
+        self.supplied = original
+        self.key.chmod(0o644)
+        self.refusal("READONLY_STATE")
+        self.key.chmod(0o600)
+        self.bridge_mock.side_effect = lambda *args: {**copy.deepcopy(self.config), "CANARY": "changed"}
+        self.refusal("AUTHORITY_PARSE")
+
+    def test_refusal_actual_private_existing_lock_busy_and_unsafe_are_distinct(self):
+        path = self.store.directory(self.run_id) / ".resources.lock"
+        with existing_lock(path):
+            self.refusal("LOCK_BUSY")
+        self.bridge_mock.assert_not_called()
+        path.chmod(0o644)
+        self.refusal("READONLY_STATE")
+        path.chmod(0o600)
+        # Inode replacement at exit remains a state refusal, never busy.
+        with self.assertRaises(GuestRefusal) as refused:
+            with proof_lock(path):
+                path.unlink()
+                path.touch(mode=0o600)
+        self.assertEqual(refused.exception.code, "READONLY_STATE")
+        # A body error that happens to use the same text is NOT lock acquisition.
+        with self.assertRaises(RunError) as body:
+            with proof_lock(path):
+                raise RunError("recovery_lock_busy")
+        self.assertNotIsInstance(body.exception, GuestRefusal)
+
+    def test_refusal_unexpected_error_never_stringifies_or_emits_canaries(self):
+        class Unsafe(Exception):
+            def __str__(self):
+                raise AssertionError("CANARY stringification forbidden")
+
+        with patch.object(Backend, "owned_domain", side_effect=Unsafe("CANARY secret")):
+            self.refusal("UNKNOWN_REFUSAL")
+
+    def test_refusal_supervised_category_and_success_do_not_mutate_existing_state(self):
+        self.ephemeral = self.store.ephemeral(self.run_id)
+        (self.ephemeral / "inventory").mkdir(mode=0o700)
+        (self.ephemeral / "state.yml").write_text("{}")
+        (self.ephemeral / "state.yml").chmod(0o600)
+        self.config = guest.normalized_config(self.config, self.ephemeral)
+        self.artifact = self.ephemeral / "instance_config.yml"
+        atomic_json(self.artifact, self.instances)
+        os.environ.update(
+            MOLECULE_EPHEMERAL_DIRECTORY=str(self.ephemeral), MOLECULE_INSTANCE_CONFIG=str(self.artifact),
+            IDARSI_RUN_ID=self.run_id, IDARSI_HANDOFF="v1",
+        )
+        self.data.update(mode="supervised", mutation_protocol="sealed-v1",
+                         admission_protocol=admission.PROTOCOL, config=self.config)
+        self.data.pop("instances_ready")
+        self.store.save(self.data)
+        atomic_json(self.store.directory(self.run_id) / "admission.json",
+                    {"version": 1, "id": self.run_id, "state": "open"})
+        before = {str(path): path.read_bytes() for path in self.store.root.rglob("*") if path.is_file()}
+        with patch.object(admission, "prove_sessions", return_value=contextlib.nullcontext([self.data["workers"][0]])):
+            self.assertEqual(len(self.invoke()), 7)
+            with existing_lock(self.store.directory(self.run_id) / ".resources.lock"):
+                self.refusal("LOCK_BUSY")
+            admission_lock = self.store.directory(self.run_id) / ".admission.lock"
+            with existing_lock(admission_lock):
+                self.refusal("LOCK_BUSY")
+            admission_lock.chmod(0o644)
+            self.refusal("READONLY_STATE")
+            admission_lock.chmod(0o600)
+        after = {str(path): path.read_bytes() for path in self.store.root.rglob("*") if path.is_file()}
+        self.assertEqual(before, after)
 
 
 if __name__ == "__main__":

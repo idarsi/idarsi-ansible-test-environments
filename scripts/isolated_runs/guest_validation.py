@@ -16,7 +16,8 @@ from .backends import Backend, kvm_instance
 from .discovery import VIRSH, command, libvirt_networks
 from .network_references import InterfaceReferences, owned_bridge
 from .readonly import canonical, directory, read_file, read_molecule_state, strict_json
-from .state import RunError, Store, existing_lock
+from .state import RunError, Store
+from .guest_refusal import GuestRefusal, checked, emit, proof_lock, tagged
 
 SCHEMA = "idarsi.scenario-context/guest-validation-v1"
 INPUT_LIMIT = 16 * 1024
@@ -26,16 +27,20 @@ STATE_LIMIT = 4 * 1024 * 1024
 class ExistingStore(Store):
     """Use the existing Store layout with bounded, strict private JSON reads."""
 
+    @tagged("READONLY_STATE")
     def load(self, run_id: str) -> dict:
-        data = strict_json(read_file(self.directory(run_id) / "manifest.json", STATE_LIMIT))
+        data = checked("AUTHORITY_PARSE", strict_json, checked(
+            "READONLY_STATE", read_file, self.directory(run_id) / "manifest.json", STATE_LIMIT,
+        ))
         if (
             not isinstance(data, dict) or data.get("version") != 1
             or data.get("uid") != os.getuid() or data.get("id") != run_id
         ):
-            raise RunError("Invalid existing manifest")
+            raise GuestRefusal("AUTHORITY_PARSE")
         return data
 
 
+@tagged("AUTHORITY_PARSE")
 def connection(stream: BinaryIO) -> dict:
     value = stream.read(INPUT_LIMIT + 1)
     if len(value) > INPUT_LIMIT:
@@ -49,11 +54,12 @@ def connection(stream: BinaryIO) -> dict:
         or str(ipaddress.ip_address(data["address"])) != data["address"]
     ):
         raise RunError("Invalid guest connection values")
-    if str(canonical(Path(data["identity_file"]))) != data["identity_file"]:
+    if str(checked("READONLY_STATE", canonical, Path(data["identity_file"]))) != data["identity_file"]:
         raise RunError("Noncanonical key spelling")
     return data
 
 
+@tagged("AUTHORITY_PARSE")
 def normalized_config(config: dict, ephemeral: Path) -> dict:
     """Rebind only the bridge's recorded ephemeral prefix, not source semantics."""
     old = config["_idarsi_effective_ephemeral"]
@@ -72,6 +78,7 @@ def normalized_config(config: dict, ephemeral: Path) -> dict:
     return normalize(config)
 
 
+@tagged("NATIVE_IDENTITY")
 def binding(data: dict, args: argparse.Namespace) -> None:
     for field, expected in (
         ("role", str(args.role)), ("scenario", args.scenario), ("backend", "kvm"),
@@ -95,23 +102,24 @@ def binding(data: dict, args: argparse.Namespace) -> None:
         raise RunError("Unsupported generation shape")
 
 
+@tagged("NETWORK_OBSERVATION")
 def observations(backend: Backend, guest: dict, address: str) -> None:
     """Only fresh read-only native observations; no SSH or peer-key attestation."""
     data = backend.data
     if data["context"].get("libvirt") != "qemu:///system":
-        raise RunError("Unsupported backend context")
+        raise GuestRefusal("NATIVE_IDENTITY")
     for disk in backend.disks(guest):
-        if backend.verify_disk(disk) is None:
-            raise RunError("Missing owned disk")
-    root = backend.owned_domain(guest)
+        if checked("NATIVE_IDENTITY", backend.verify_disk, disk) is None:
+            raise GuestRefusal("NATIVE_IDENTITY")
+    root = checked("NATIVE_IDENTITY", backend.owned_domain, guest)
     if (
         root is None or root.tag != "domain" or len(root.findall("uuid")) != 1
         or root.findtext("uuid") != guest["id"] or len(root.findall("name")) != 1
         or len(root.findall("description")) != 1 or len(root.findall("devices")) != 1
     ):
-        raise RunError("Incomplete owned domain")
-    if command(VIRSH + ["domstate", guest["id"]], env={**os.environ, "LC_ALL": "C"}) != "running":
-        raise RunError("Guest is not running")
+        raise GuestRefusal("NATIVE_IDENTITY")
+    if checked("NATIVE_IDENTITY", command, VIRSH + ["domstate", guest["id"]], env={**os.environ, "LC_ALL": "C"}) != "running":
+        raise GuestRefusal("NATIVE_IDENTITY")
     networks = libvirt_networks()
     intent = data["network"]
     matches = [net for net in networks if (
@@ -179,16 +187,16 @@ def observations(backend: Backend, guest: dict, address: str) -> None:
 
 def validate(args: argparse.Namespace, supplied: dict, store: Store) -> dict:
     """Lock an existing context before asking installed Molecule for its config."""
-    args.role = canonical(Path(args.role))
-    directory(args.role)
+    args.role = checked("READONLY_STATE", canonical, Path(args.role))
+    checked("READONLY_STATE", directory, args.role)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", args.scenario):
-        raise RunError("Invalid scenario")
+        raise GuestRefusal("AUTHORITY_PARSE")
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,62}", args.platform):
-        raise RunError("Invalid platform")
-    ephemeral = directory(Path(os.environ.get("MOLECULE_EPHEMERAL_DIRECTORY", "")))
-    directory(ephemeral / "inventory")
-    read_molecule_state(ephemeral / "state.yml", STATE_LIMIT)
-    directory(store.root, private=True)
+        raise GuestRefusal("AUTHORITY_PARSE")
+    ephemeral = checked("READONLY_STATE", directory, Path(os.environ.get("MOLECULE_EPHEMERAL_DIRECTORY", "")))
+    checked("READONLY_STATE", directory, ephemeral / "inventory")
+    checked("READONLY_STATE", read_molecule_state, ephemeral / "state.yml", STATE_LIMIT)
+    checked("READONLY_STATE", directory, store.root, private=True)
     markers = any(key == "IDARSI_RUN_ID" or key.startswith("IDARSI_HANDOFF") for key in os.environ)
     result = {
         "role": str(args.role), "scenario": args.scenario, "backend": "kvm",
@@ -200,52 +208,54 @@ def validate(args: argparse.Namespace, supplied: dict, store: Store) -> dict:
                 os.environ.get("IDARSI_HANDOFF") != "v1" or not os.environ.get("IDARSI_RUN_ID")
                 or any(key.startswith("IDARSI_HANDOFF") and key != "IDARSI_HANDOFF" for key in os.environ)
             ):
-                raise RunError("Partial supervised handoff")
+                raise GuestRefusal("AUTHORITY_PARSE")
             run_id = os.environ["IDARSI_RUN_ID"]
             if store.ephemeral(run_id) != ephemeral:
-                raise RunError("Supervised ephemeral mismatch")
+                raise GuestRefusal("AUTHORITY_PARSE")
         else:
             path, identity = context.existing_pointer_path(store, result)
-            directory(path.parent, private=True)
-            stack.enter_context(existing_lock(path.with_suffix(".lock")))
-            pointer = strict_json(read_file(path, INPUT_LIMIT))
+            checked("READONLY_STATE", directory, path.parent, private=True)
+            stack.enter_context(proof_lock(path.with_suffix(".lock")))
+            pointer = checked("AUTHORITY_PARSE", strict_json, checked("READONLY_STATE", read_file, path, INPUT_LIMIT))
             if not isinstance(pointer, dict) or set(pointer) != {"identity", "generation"} or pointer["identity"] != identity:
-                raise RunError("Invalid existing direct pointer")
+                raise GuestRefusal("AUTHORITY_PARSE")
             run_id = pointer["generation"]
-        stack.enter_context(existing_lock(store.directory(run_id) / ".resources.lock"))
+        stack.enter_context(proof_lock(checked("READONLY_STATE", store.directory, run_id) / ".resources.lock"))
         data = store.load(run_id)
         if markers != (data.get("mode") == "supervised"):
-            raise RunError("Context mode mismatch")
+            raise GuestRefusal("AUTHORITY_PARSE")
         binding(data, args)
         if not markers and (
             data.get("direct_identity") != identity
             or data.get("direct_context", {}).get("generation") != run_id
             or any(data["direct_context"].get(key) != value for key, value in result.items())
         ):
-            raise RunError("Direct pointer generation mismatch")
+            raise GuestRefusal("NATIVE_IDENTITY")
         if markers:
-            admission.validate_existing(store, run_id, {
+            checked("AUTHORITY_PARSE", admission.validate_existing, store, run_id, {
                 "id": run_id, "role": str(args.role), "scenario": args.scenario,
                 "backend": "kvm", "ephemeral": str(ephemeral),
-            })
+            }, _existing_lock=proof_lock)
         from .existing_config import parse_existing_configuration
 
         config = parse_existing_configuration(args.role, args.scenario, dict(os.environ), ephemeral)
-        resolved, config = context.resolved(args, store, existing_config=config)
+        resolved, config = checked(
+            "AUTHORITY_PARSE", context.resolved, args, store, existing_config=config, _existing_lock=proof_lock,
+        )
         if resolved["mode"] != ("supervised" if markers else "direct"):
-            raise RunError("Effective context mode mismatch")
+            raise GuestRefusal("AUTHORITY_PARSE")
         if config != normalized_config(data["config"], ephemeral):
-            raise RunError("Current effective configuration changed")
+            raise GuestRefusal("AUTHORITY_PARSE")
         if markers:
-            stack.enter_context(existing_lock(store.directory(run_id) / ".admission.lock"))
-            control = admission.validate_gate(strict_json(read_file(
-                store.directory(run_id) / "admission.json", INPUT_LIMIT,
+            stack.enter_context(proof_lock(store.directory(run_id) / ".admission.lock"))
+            control = admission.validate_gate(checked("AUTHORITY_PARSE", strict_json, checked(
+                "READONLY_STATE", read_file, store.directory(run_id) / "admission.json", INPUT_LIMIT,
             )), run_id)
             if control["state"] != "open":
-                raise RunError("Supervised admission is closed")
+                raise GuestRefusal("AUTHORITY_PARSE")
         platforms = config["platforms"]
         if len([item for item in platforms if item["name"] == args.platform]) != 1:
-            raise RunError("Unknown platform")
+            raise GuestRefusal("SSH_MAPPING")
         guests = data["guests"]
         if (
             not isinstance(guests, list) or len(guests) != len(platforms)
@@ -253,25 +263,25 @@ def validate(args: argparse.Namespace, supplied: dict, store: Store) -> dict:
             or len({guest["name"] for guest in guests}) != len(guests)
             or len({guest["id"] for guest in guests}) != len(guests)
         ):
-            raise RunError("Ambiguous guest inventory")
+            raise GuestRefusal("NATIVE_IDENTITY")
         for guest in guests:
             if not re.fullmatch(r"itr-[a-f0-9]{32}", guest["name"]) or str(uuid.UUID(guest["id"])) != guest["id"]:
-                raise RunError("Malformed physical guest identity")
+                raise GuestRefusal("NATIVE_IDENTITY")
         key = store.directory(run_id) / "kvm_ed25519"
-        read_file(key, INPUT_LIMIT, contents=False)
+        checked("READONLY_STATE", read_file, key, INPUT_LIMIT, contents=False)
         expected = [kvm_instance(item, data["subnet"], index, key) for index, item in enumerate(platforms)]
         artifact = ephemeral / "instance_config.yml"
-        canonical(artifact)
+        checked("READONLY_STATE", canonical, artifact)
         if os.environ.get("MOLECULE_INSTANCE_CONFIG") != str(artifact):
-            raise RunError("Overridden instance artifact")
-        actual = strict_json(read_file(artifact, STATE_LIMIT))
+            raise GuestRefusal("SSH_MAPPING")
+        actual = checked("SSH_MAPPING", strict_json, checked("READONLY_STATE", read_file, artifact, STATE_LIMIT))
         if actual != expected or any(
             not isinstance(item, dict) or set(item) != set(expected[0])
             or not all(isinstance(value, str) for value in item.values()) for item in actual
         ):
-            raise RunError("Stale or overridden instance mapping")
+            raise GuestRefusal("SSH_MAPPING")
         if not markers and data["instances_ready"] != expected:
-            raise RunError("Direct create mapping changed")
+            raise GuestRefusal("SSH_MAPPING")
         index = next(index for index, item in enumerate(platforms) if item["name"] == args.platform)
         target = expected[index]
         disks = guests[index].get("disks")
@@ -285,12 +295,12 @@ def validate(args: argparse.Namespace, supplied: dict, store: Store) -> dict:
                 for disk, spec in zip(disks, specs)
             )
         ):
-            raise RunError("Incomplete disk ownership journal")
+            raise GuestRefusal("NATIVE_IDENTITY")
         if supplied != {**{key: target[key] for key in ("address", "user", "identity_file")}, "port": 22}:
-            raise RunError("Effective connection mismatch")
+            raise GuestRefusal("SSH_MAPPING")
         observations(Backend(store, data), guests[index], target["address"])
         if store.load(run_id) != data:
-            raise RunError("Generation changed during validation")
+            raise GuestRefusal("NATIVE_IDENTITY")
     return {
         "schema": SCHEMA, "role": str(args.role), "scenario": args.scenario,
         "generation": run_id, "platform": args.platform, "backend": "kvm", "validated": True,
@@ -299,7 +309,7 @@ def validate(args: argparse.Namespace, supplied: dict, store: Store) -> dict:
 
 class Parser(argparse.ArgumentParser):
     def error(self, message):
-        raise RunError("Invalid validate-guest arguments")
+        raise GuestRefusal("AUTHORITY_PARSE")
 
 
 def main(argv=None) -> int:
@@ -311,10 +321,9 @@ def main(argv=None) -> int:
         parser.add_argument("--platform", required=True)
         args = parser.parse_args(argv)
         supplied = connection(sys.stdin.buffer)
-        result = validate(args, supplied, ExistingStore.open_existing())
+        result = validate(args, supplied, checked("READONLY_STATE", ExistingStore.open_existing))
         print(json.dumps(result, sort_keys=True))
         return 0
-    except Exception:
-        # Never echo connection inputs, native stderr, config, manifests or keys.
-        print("scenario-context: guest validation refused", file=sys.stderr)
+    except Exception as error:
+        emit(error)
         return 1

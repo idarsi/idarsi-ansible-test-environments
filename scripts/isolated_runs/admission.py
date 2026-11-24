@@ -175,11 +175,14 @@ def authorize(store: Store, run_id: str, expected: dict) -> dict:
                 return registered
 
 
-def validate_existing(store: Store, run_id: str, expected: dict) -> None:
+def validate_existing(store: Store, run_id: str, expected: dict, *, _existing_lock=None) -> None:
     """Caller holds resources: prove read-only ancestry without registering it."""
     from .readonly import read_file, strict_json
 
-    with existing_lock(store.directory(run_id) / ".admission.lock"):
+    # Guest proof supplies a diagnostic wrapper around this SAME existing lock.
+    # Other callers retain the original acquisition and error behavior.
+    lock_existing = existing_lock if _existing_lock is None else _existing_lock
+    with lock_existing(store.directory(run_id) / ".admission.lock"):
         data = store.load(run_id)
         binding(data, expected)
         control = validate_gate(strict_json(read_file(

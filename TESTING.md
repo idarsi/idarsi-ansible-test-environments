@@ -1,5 +1,35 @@
 # Testing
 
+## Finite guest refusal diagnostics
+
+This change has only resource-free focused fixtures, not a new native runtime
+pass. The seven-key success proof and all existing validation/locking/admission
+guards remain; no retries, throttling or recovery-source pin changes are made.
+Each category is exercised at its owning boundary with private synthetic state
+and mocked native observations, not merely by constructing the diagnostic type.
+The real private fixture resource lock is held to distinguish busy acquisition
+from unsafe mode/replaced inode; body exceptions cannot impersonate lock busy.
+Unknown exceptions with unsafe `__str__` and secret canaries never enter output.
+
+The existing-only child is launched only against private malformed fixture
+protocols to prove category round-trip and bytecode/source immutability. Process
+launch/timeout/signal/output-bound cases are mocked. One active installed-lane
+success fixture compares real ordinary/existing-only config JSON and snapshots
+private files; it does not execute Molecule/backend lifecycle or use global state.
+
+Use the already approved environment and opt in explicitly to that single
+installed-lane fixture (not the older whole installed matrix):
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 IDARSI_TEST_INSTALLED_CONTROLLERS=1 PYTHONPATH=tests \
+python -B -m unittest \
+  test_isolated_existing_config.InstalledBridgeTests.test_refusal_amendment_preserves_active_installed_bridge_success_and_source
+```
+
+The implementation handoff records exact focused selectors and minimum/current/
+next results. No new environment, dependency or CI/runtime/publication claim
+follows from these checks.
+
 ## Existing KVM guest target validation checks
 
 Resource-free focused checks, from the existing approved controller:

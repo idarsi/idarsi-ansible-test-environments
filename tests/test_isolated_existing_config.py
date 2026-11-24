@@ -16,9 +16,86 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from isolated_runs import existing_config as existing
 from isolated_runs import readonly
 from isolated_runs.state import RunError
+from isolated_runs.guest_refusal import GuestRefusal, CODES, SCHEMA, parse
 
 
 class ScratchTests(unittest.TestCase):
+    def test_refusal_process_boundaries_and_strict_parent_envelope_propagation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            environment = {**os.environ, "TMPDIR": str(root)}
+            cases = [
+                (OSError("CANARY launch"), "PROCESS_SUPERVISION"),
+                (subprocess.TimeoutExpired("CANARY command", 1), "PROCESS_SUPERVISION"),
+                (subprocess.CompletedProcess([], -15, b"", b"CANARY"), "PROCESS_SUPERVISION"),
+                (subprocess.CompletedProcess([], 0, b"x" * (existing.LIMIT + 1), b""), "PROCESS_SUPERVISION"),
+                (subprocess.CompletedProcess([], 0, b"", b"x" * (existing.LIMIT + 1)), "PROCESS_SUPERVISION"),
+                (subprocess.CompletedProcess([], 1, b"", b"legacy CANARY"), "UNKNOWN_REFUSAL"),
+                (subprocess.CompletedProcess([], 0, b"CANARY invalid JSON", b""), "AUTHORITY_PARSE"),
+            ]
+            for code in CODES:
+                wire = json.dumps({"schema": SCHEMA, "code": code}).encode()
+                cases.extend([
+                    (subprocess.CompletedProcess([], 1, b"", wire), code),
+                    (subprocess.CompletedProcess([], 1, b"CANARY stdout", wire), "UNKNOWN_REFUSAL"),
+                    (subprocess.CompletedProcess([], 2, b"", wire), "UNKNOWN_REFUSAL"),
+                    (subprocess.CompletedProcess([], True, b"", wire), "UNKNOWN_REFUSAL"),
+                    (subprocess.CompletedProcess([], False, b"", wire), "UNKNOWN_REFUSAL"),
+                ])
+            for response, expected in cases:
+                with self.subTest(expected=expected), \
+                        patch.object(existing, "prevalidate"), \
+                        patch.object(existing.shutil, "which", return_value=sys.executable), \
+                        patch.object(existing.subprocess, "run",
+                                     side_effect=response if isinstance(response, Exception) else None,
+                                     return_value=response):
+                    with self.assertRaises(GuestRefusal) as refused:
+                        existing.parse_existing_configuration(root, "fixture", environment, root)
+                    self.assertEqual(refused.exception.code, expected)
+                self.assertEqual(list(root.iterdir()), [])
+
+    def test_refusal_wire_rejects_unknown_boolean_duplicate_extra_and_private_text(self):
+        valid = json.dumps({"schema": SCHEMA, "code": "LOCK_BUSY"})
+        for value in (
+            "CANARY", "prefix" + valid, valid + "suffix", valid + "é" * 256,
+            json.dumps({"schema": SCHEMA, "code": True}),
+            json.dumps({"schema": SCHEMA, "code": "CANARY"}),
+            json.dumps({"schema": SCHEMA, "code": "LOCK_BUSY", "extra": "CANARY"}),
+            '{"schema":' + json.dumps(SCHEMA) + ',"code":"LOCK_BUSY","code":"SSH_MAPPING"}',
+        ):
+            self.assertEqual(parse(value), "UNKNOWN_REFUSAL")
+
+    def test_refusal_real_existing_only_child_survives_parent_roundtrip_without_writes(self):
+        original_run = subprocess.run
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            environment = {**os.environ, "TMPDIR": str(root), "CANARY_ENV": "private"}
+            for malformed, expected in ((False, "READONLY_STATE"), (True, "AUTHORITY_PARSE"), ("arguments", "AUTHORITY_PARSE")):
+                def child(argv, **kwargs):
+                    protocol = Path(argv[-1])
+                    if malformed == "arguments":
+                        argv = argv[:-1]
+                    elif malformed:
+                        protocol.write_text('{"CANARY":"not a valid private protocol"}')
+                    else:
+                        protocol.unlink()
+                    result = original_run(argv, **kwargs)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stdout, b"")
+                    self.assertNotIn(b"CANARY", result.stderr)
+                    self.assertEqual(json.loads(result.stderr), {"schema": SCHEMA, "code": expected})
+                    return result
+
+                before = snapshot(existing.REPO / "scripts/isolated_runs")
+                with patch.object(existing, "prevalidate"), \
+                        patch.object(existing.shutil, "which", return_value=sys.executable), \
+                        patch.object(existing.subprocess, "run", side_effect=child):
+                    with self.assertRaises(GuestRefusal) as refused:
+                        existing.parse_existing_configuration(root, "fixture", environment, root)
+                    self.assertEqual(refused.exception.code, expected)
+                self.assertEqual(list(root.iterdir()), [])
+                self.assertEqual(before, snapshot(existing.REPO / "scripts/isolated_runs"))
+
     def test_portable_temp_parent_selection_without_probe_or_initialization(self):
         with patch.object(existing.tempfile, "gettempdir", side_effect=AssertionError("probe forbidden")), \
                 patch.object(Path, "mkdir", side_effect=AssertionError("mkdir forbidden")):
@@ -222,6 +299,60 @@ class MoleculeStateReadTests(unittest.TestCase):
 )
 class InstalledBridgeTests(unittest.TestCase):
     """Actual approved controllers; private role/cache/state fixtures, never a VM."""
+
+    def test_refusal_amendment_preserves_active_installed_bridge_success_and_source(self):
+        with tempfile.TemporaryDirectory(prefix="idarsi-refusal-bridge-") as temporary:
+            root = Path(temporary)
+            role = root / "role"
+            scenario = role / "molecule/kvm-refusal"
+            scenario.mkdir(parents=True, mode=0o700)
+            (role / ".hg").mkdir(mode=0o700)
+            ephemeral = root / "ephemeral"
+            (ephemeral / "inventory").mkdir(parents=True, mode=0o700)
+            cache = root / "cache"
+            for path in (cache, cache / "roles", cache / "collections", root / "scratch"):
+                path.mkdir(mode=0o700)
+            source = scenario / "molecule.yml"
+            source.write_text(
+                "---\nscenario:\n  name: kvm-refusal\ndriver:\n  name: default\n"
+                "  safe_files:\n    - ${MOLECULE_EPHEMERAL_DIRECTORY}/collections/*\n"
+                "platforms:\n  - name: node\n    image_path: /fixture/base.qcow2\n"
+                "provisioner:\n  name: ansible\n  playbooks:\n"
+                "    create: " + str(existing.REPO / "molecule/managed/create.yml") + "\n"
+                "    destroy: " + str(existing.REPO / "molecule/managed/destroy.yml") + "\n"
+                "  env:\n    IDARSI_MOLECULE_BACKEND: kvm\n"
+            )
+            env = {
+                **os.environ, "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+                "VIRTUAL_ENV": sys.prefix, "IDARSI_TEST_ENVIRONMENT": str(existing.REPO),
+                "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(existing.REPO / "scripts"),
+                "ANSIBLE_HOME": str(cache), "TMPDIR": str(root / "scratch"),
+                "MOLECULE_PROJECT_DIRECTORY": str(role), "MOLECULE_SCENARIO_DIRECTORY": str(scenario),
+                "MOLECULE_SCENARIO_NAME": "kvm-refusal", "MOLECULE_EPHEMERAL_DIRECTORY": str(ephemeral),
+                "MOLECULE_INSTANCE_CONFIG": str(ephemeral / "instance_config.yml"),
+                "MOLECULE_FILE": str(ephemeral / "molecule.yml"),
+            }
+            common = "import os,json; from pathlib import Path; role=Path(" + repr(str(role)) + "); "
+            normal = subprocess.run(
+                [sys.executable, "-B", "-c", common +
+                 "from isolated_runs.cli import parse_configuration; "
+                 "print(json.dumps(parse_configuration(role,'kvm-refusal',dict(os.environ),direct=True)))"],
+                cwd=role, env=env, capture_output=True, timeout=60, check=False,
+            )
+            self.assertEqual(normal.returncode, 0, "Ordinary fixture config parsing failed")
+            before = snapshot(root)
+            sources = snapshot(existing.REPO / "scripts/isolated_runs")
+            actual = subprocess.run(
+                [sys.executable, "-B", "-c", common +
+                 "from isolated_runs.existing_config import parse_existing_configuration; "
+                 "print(json.dumps(parse_existing_configuration(role,'kvm-refusal',dict(os.environ),Path("
+                 + repr(str(ephemeral)) + "))))"],
+                cwd=role, env=env, capture_output=True, timeout=60, check=False,
+            )
+            self.assertEqual(actual.returncode, 0, "Existing-only fixture config parsing failed")
+            self.assertEqual(json.loads(actual.stdout), json.loads(normal.stdout))
+            self.assertEqual(before, snapshot(root))
+            self.assertEqual(sources, snapshot(existing.REPO / "scripts/isolated_runs"))
 
     def test_installed_lanes_equal_normal_parser_without_non_scratch_writes(self):
         for lane in ("ansible-min", "ansible-current", "ansible-next"):

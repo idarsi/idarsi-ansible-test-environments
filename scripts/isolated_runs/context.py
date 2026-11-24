@@ -50,7 +50,7 @@ def require_completed(data: dict, quiescent: bool = True) -> None:
         raise RunError("Mutation worker session is not empty")
 
 
-def resolved(args: argparse.Namespace, store: Store, *, existing_config=None) -> tuple:
+def resolved(args: argparse.Namespace, store: Store, *, existing_config=None, _existing_lock=None) -> tuple:
     """Resolve actual effective identity; never replace the direct ephemeral."""
     role = Path(args.role).resolve(strict=True)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", args.scenario):
@@ -135,10 +135,15 @@ def resolved(args: argparse.Namespace, store: Store, *, existing_config=None) ->
                 raise RunError("Supervised binding mismatch: " + field)
         if "admission_protocol" in data:
             authorize = admission.authorize if existing_config is None else admission.validate_existing
-            authorize(store, data["id"], {
+            expected = {
                 "id": data["id"], "role": str(role), "scenario": args.scenario,
                 "backend": args.backend, "ephemeral": str(ephemeral),
-            })
+            }
+            if existing_config is not None and _existing_lock is not None:
+                # Private guest-proof instrumentation, never a wire/config option.
+                authorize(store, data["id"], expected, _existing_lock=_existing_lock)
+            else:
+                authorize(store, data["id"], expected)
         elif not any(
                 member["session"] == os.getsid(0)
                 for worker in data["workers"] for member in members(worker)

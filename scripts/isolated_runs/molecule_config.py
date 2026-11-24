@@ -15,12 +15,15 @@ if __name__ == "__main__" and "--existing-only" in sys.argv:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     try:
         from isolated_runs.existing_config import bridge_main
+        from isolated_runs.guest_refusal import GuestRefusal
 
         if len(sys.argv) != 4 or sys.argv[2] != "--existing-only":
-            raise ValueError("Invalid private bridge arguments")
+            raise GuestRefusal("AUTHORITY_PARSE")
         bridge_main(sys.argv[1], sys.argv[3])
-    except Exception:
-        print("Existing configuration bridge refused", file=sys.__stderr__)
+    except Exception as error:
+        from isolated_runs.guest_refusal import emit
+
+        emit(error, stream=sys.__stderr__)
         raise SystemExit(1) from None
     raise SystemExit(0)
 
