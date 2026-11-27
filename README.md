@@ -63,6 +63,15 @@ Install only one backend or choose a different Ansible line with:
 ./install.sh kvm ansible-next
 ```
 
+Normal KVM installation (`./install.sh kvm` or `make install PROFILE=kvm`) does
+**not** install a root namespace witness. New supervised managed-cache generations
+use the prospective [cooperative owned-resource contract](docs/isolated-test-runs.md#prospective-managed-cache-owned-execution):
+ordinary libvirt authorization, the protected local compatibility socket,
+original live supervision and private non-exported owned resources. No sudo
+witness or new sudoers grant is required for that execution path.
+The separate [optional historical namespace witness](docs/namespace-witness.md)
+is not a cache prerequisite or general orphan-recovery authority.
+
 For the KVM profile, the installer reuses configured install sources or
 searches `/var/lib/libvirt/boot` for Rocky Linux 9 and 10 Minimal ISOs. If any
 are missing, it displays all missing image sizes and asks about each one
@@ -132,6 +141,9 @@ repositories. RPM packages remain installed unless you explicitly
 run `./uninstall.sh --remove-host-packages`; that option removes only packages
 recorded as installed by this repository. Destroy KVM guests from their role
 scenarios before uninstalling.
+
+Uninstall leaves the machine-wide namespace observer in place for other
+users/checkouts; it is not automatically deleted or downgraded.
 
 Installer state is stored outside the clone under
 `${XDG_STATE_HOME:-~/.local/state}/idarsi-ansible-test-environments/`.

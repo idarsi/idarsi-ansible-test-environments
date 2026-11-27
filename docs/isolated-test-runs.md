@@ -683,13 +683,11 @@ Platforms accept `name`, `groups`, `ssh_user`, `memory_mb`, `vcpus`,
   existing `@@SSH_USER@@`, `@@SSH_PUBLIC_KEY@@` and
   `@@NETWORK_CONFIGURATION@@` template contract.
 
-**Unlike the legacy launcher, managed mode does not automatically build or
-publish shared cached bases.** Preparing a cache remains a separate legacy
-setup operation outside an active run. Direct ISO installations are themselves
-owned guests, not temporary untracked base-builder guests. This deliberate
-first-version limitation avoids inheriting the legacy base-builder's
-name-based traps and privileged cache publication. No unmerged KVM fixes are
-required. Managed invocation of the legacy builder is explicitly refused.
+Managed local-ISO installations now use the separately prepared
+[managed cache](#managed-local-iso-base-cache) by default. Its builder is an
+ordinary tracked owned guest, not the legacy builder. `KVM_BASE_IMAGE_MODE=off`
+retains direct ISO installation; URL/tree sources remain direct.
+Managed invocation of the legacy builder is explicitly refused.
 
 Optional owned data disks use this deliberately narrow interface:
 
@@ -784,8 +782,7 @@ For direct ISO installation with data disks, the adapter adds a root-serial
 Such templates must not supply a second `ignoredisk` directive.
 
 Additional NICs, arbitrary guest disk attachment changes, firmware options and
-nested-VM launcher features remain unsupported. Automatic base-cache building
-is not part of this adapter.
+nested-VM launcher features remain unsupported.
 
 Remove legacy `network`, `libvirt_uri`, `ipv4_address`, `gateway`, `netmask`
 and `nameserver` fields: managed mode rejects them rather than silently
@@ -1292,3 +1289,400 @@ line and relevant guest OS. Extend the bounded evidence above with:
 The table records only the demonstrated subset. The complete matrix, including
 host-mutation interruption, crash/reboot recovery, replacement refusal and
 concurrent KVM acceptance, is not established by those bounded results.
+## Managed local-ISO base cache
+
+Managed KVM `install_source` platforms now default to one cold ISO installation
+per content-addressed recipe, followed by private per-test qcow2 COW overlays.
+The builder is an ordinary journalled, generation-owned guest on the run's
+network. It has no requested data disks. After SSH readiness it must shut down
+cleanly, have its exact stopped domain/attachments verified and be undefined
+with confirmed absence before offline sealing. Sealing removes builder SSH
+credentials, machine identity and NetworkManager profiles. The builder disk
+and temporary guest record are retired before requested instances can succeed;
+only the requested guests appear in instance mappings. Requested data disks
+remain independently allocated blank disks.
+
+For new **supervised** generations, `KVM_BASE_IMAGE_MODE=auto` (default) enables cold build/warm reuse for regular
+local ISO files; `off` preserves the direct installation path. Set it in the
+controller environment or consistently in the scenario's Ansible environment.
+Unknown modes and contradictory scenario settings fail before allocation.
+URLs and local installation trees still install directly: no reliable complete
+content identity is available. Explicit `image_path` remains an import, not an
+ISO install. Source content, inode or mtime changes after configuration binding
+require a new generation, not an automatic refresh of provenance.
+New direct generations with local-ISO managed-cache bindings refuse before
+allocation. Direct Molecule execution must use `KVM_BASE_IMAGE_MODE=off` for
+ISO installation or an explicit `image_path` import; neither opts into the
+prospective supervised-cache cleanup capability.
+
+The separate `managed-base-cache/` child of prepared libvirt storage is owned
+by one trusted writer UID (0755, with private 0600 stable key locks). The parent
+must not be group/world writable. An administrator must first run, outside
+active runs:
+
+```bash
+sudo scripts/prepare-managed-kvm-base-cache --owner <publisher-account>
+```
+
+This explicit setup requires existing `semanage`/`restorecon` tooling. It adds
+the narrow persistent fcontext rule `managed-base-cache(/.*)?` with type/range
+`virt_content_t:s0`, creates a new root with exact selected ownership/0755,
+and restores **only the root**. An identical rule is idempotent; an exact
+conflicting rule or existing wrong owner/mode refuses rather than repairing.
+Administrator path validation trusts only root and the explicitly selected
+publisher UID, with no symlink traversal or group-based ownership allowances.
+This is separate from the unchanged runtime caller-UID storage policy.
+Preexisting descendants require deliberate maintenance with all consumers
+accounted for; setup never recursively repairs labels or permissions.
+The command above is an operator prerequisite, not authorization to mutate
+this host. A cache root absent at initial implementation was a preparation
+blocker, not a reason to bypass policy. The
+[bounded acceptance record](../TESTING.md#bounded-managed-cache-acceptance-2026-11-27)
+used separately authorized prepared storage; other deployments still require
+that prerequisite.
+
+The rootless runtime checks actual directory and final-file SELinux type/range
+(never assumed inheritance), exact publisher UID, modes and links. Missing
+preparation, different ownership, writable images, nonshared labels or MCS
+categories fail with an actionable error; there is no runtime sudo, relabeling,
+ownership repair, non-SELinux fallback or disabled-security workaround.
+Supported hosts must provide SELinux shared-read-only `virt_content_t:s0`
+policy and libvirt's **`backingStoreInput` capability**, not just a version
+number. Each recipe includes
+full ISO and Kickstart SHA-256 digests, architecture, disk size, SSH account and
+the managed sealing-recipe revision. Full source identities and sealed image
+identity accompany the published image. Symlinks, source mutation, nonstandalone
+qcow2 images and changed published bytes fail closed.
+The versioned `managed-source-content-v1` source identity binds canonical path,
+device/inode, size, mtime and full SHA-256. Libvirt may change ISO security
+metadata/ctime across installation without changing those values. Ctime remains
+a mandatory descriptor/path stability guard during each individual hash read,
+but is not persisted as source content authority. The protocol is part of the
+recipe/cache key; old source bindings are not silently converted or refreshed.
+Effective-versus-journal configuration comparisons remain exact, with no
+source-field filtering. This metadata allowance applies to ISO/Kickstart source
+identity, not to the separate strict published-base DAC/SELinux requirements.
+
+Cooperating runs hold their resource lock, then the stable recipe lock, then
+only short storage-graph locks. Key waits are bounded and check cooperative
+stop; ISO installation, SSH waits, copying and sealing never hold the graph
+lock. Complete image/provenance directories are fsynced and published by Linux
+`renameat2(RENAME_NOREPLACE)`; no final entry is ever replaced or deleted.
+A concurrent publisher validates the existing winner. Bases are read-only
+0444 in read/search-only 0555 directories; libvirt must be able to traverse
+them. New object permissions are explicitly set through verified descriptors
+and fsynced, including under the production umask 077; existing objects remain
+strictly validated rather than repaired.
+
+Only the verified managed root backing source is emitted with model-specific
+`dac` and `selinux` `relabel='no'` source labels. The root overlay is neither
+read-only nor shareable; overlay/domain security stays dynamic. The adapter
+prints virt-install XML without starting, patches that exact backing source,
+then journals/captures chains before `virsh define`/owned verification/start.
+Live and persistent attachment checks require the same bound backing/security
+policy. Explicit external `image_path` imports do not receive this opt-out.
+Libguestfs customization is a separate path: the base's complete integrity,
+DAC and label are checked both before and after customization, including
+failure paths.
+
+Published image integrity persists canonical path, device/inode, size, mtime
+and full SHA-256. Ctime is additionally checked during each read and pathname
+recheck, but is not a persistent content identity: safe metadata-only updates
+must not invalidate unchanged bytes. This does **not** permit arbitrary
+security changes: exact publisher ownership/0444 and shared-read-only labels
+are independently required. Version-1 provenance is incompatible and fails
+explicitly; it is never silently upgraded or adopted.
+
+Published immutable base reads alone have a fixed **three-attempt** budget for
+ctime-only instability. The interrupted hash is discarded, never accepted.
+A pinned original inode, exact provenance device/inode/size/mtime, unchanged
+UID/GID/mode/link count/full SELinux context and a fresh fully stable read
+matching the **original provenance SHA-256** are mandatory. Ctime-only change
+does not prove unchanged bytes: the fresh hash rejects even same-size writes
+with restored mtime. Path replacement, mtime/size changes, security drift and
+I/O errors do not qualify for a metadata retry. Persistent ctime churn fails closed after
+the budget. ISO/Kickstart and unpublished builder/source reads retain their
+strict within-read guard without this retry. Changed-field errors report only
+finite labels (`device`, `inode`, `size`, `mtime`, `ctime`), not paths or values.
+
+Existing warm entries are fully checked before generation allocation; absence
+still permits a cold build. They are freshly verified again before overlay
+publication and customization. Only pure classified cache-validation failures
+at the audited `guest-base-before-publication` and
+`guest-base-before-customize` boundaries may produce prospective `FAILED`
+completion after preceding helpers and ownership writes settle. Unknown errors,
+RPC/helper timeouts, journal failures and verification in an uncertain
+customization `finally` path are not converted into these seals. No verification
+change grants authority to resume a retained unsealed create or dead supervisor.
+
+This is a trusted local cache, **not** protection against malicious code
+running as the owning UID. Bases contain installed OS/template content and
+are locally readable; never embed secrets in Kickstart templates.
+
+Legacy shell-cache names contain only truncated digests and no authoritative
+full recipe/architecture/sealing provenance. They cannot prove exact compatible
+import, so managed mode builds a local-ISO base instead; it never uses a mutable
+legacy image as its backing file. No legacy writer is invoked.
+
+Normal owned cleanup handles interrupted builder guests/disks and keeps peers,
+networks and published cache entries separate. Uncertain subprocess/RPC outcomes
+remain incomplete and retain resources/leases under the existing cancellation
+contract. Private `.staging-*` publication directories are retained on failure
+for inspection; there is intentionally no automatic adoption, replacement,
+deletion or garbage collection. Do not remove or alter published bases while
+any overlay may depend on them. Frozen recovery source profiles are not updated
+by this feature and continue to refuse changed source bytes.
+
+VM-free unit checks are documented in `TESTING.md`. The
+[2026-11-27 bounded tester record](../TESTING.md#bounded-managed-cache-acceptance-2026-11-27)
+qualifies earlier cold/PostgreSQL functional phases separately from their
+cleanup failure, and the final successful warm-pair isolation, enforcing-SELinux
+and sealed-cleanup checks. It uses preserved dirty producing sources, not a
+clean pinned release. It does not establish the complete cold/off/fault or
+role/platform matrix. Earlier historical runtime records keep their original
+source and scope qualifications.
+
+## Profiled failed-create reconciliation
+
+`scripts/reconcile-failed-create RUN_ID --dry-run` and `--apply` are a distinct
+explicit interface, not force options to ordinary cleanup and not a refresh of
+any frozen destroy-tail recovery profile.
+
+The initial `sealed-builder-source-refusal-v1` profile permits only one supervised
+KVM create with one sealed temporary builder/root disk, no requested guests or
+published instances, matching original ownership and no final base or ambiguous
+staging. It authenticates 35 exact producing source files against equal native
+before/after maps and a frozen composite. Two missing originals were
+reconstructed and matched the recorded hashes exactly. Texts under the
+journal-bound artifact directory's `producing-helper-source-v1/` use the original
+relative filenames with `.txt` appended. They are read as inert bytes, never
+imported or executed; missing bytes never fall back to current code.
+No source path/hash, resource path or force flag is accepted from the caller.
+
+The historical inspection, failure receipt, tested role configuration and source
+recheck must bind the same run. Only the recorded ctime-only source refusal is
+profiled. Reviewed producing ordering places `sealed` after successful command
+returns and source verification before staging/any subsequent image subprocess.
+No final/staging plus this exact refusal cannot stand in for a timeout,
+uncertain RPC or failed checkpoint write.
+
+Use the original approved activated controller as the publisher UID, not sudo:
+
+```bash
+scripts/reconcile-failed-create RUN_ID --dry-run
+# Review the private plan before separately authorized apply:
+scripts/reconcile-failed-create RUN_ID --apply
+```
+
+For strictly read-only qualification without writing even a private plan, use
+`--dry-run --no-plan`. It runs the same authority/proof checks, does not close
+admission or write state, and cannot authorize apply without a subsequent normal
+dry-run. Operational refusals emit a bounded JSON record on stderr with schema
+`idarsi.failed-create-refusal/v1`, an exact allowlisted code and finite context.
+Unknown failures use generic categories; exception messages, paths, subprocess
+output and tracebacks are never included.
+
+`controller_namespace_unproven` is a real safety blocker. Empty PID-1 namespace
+link targets or directory metadata are not valid namespace handles and cannot
+establish either equality or a legitimate namespace mismatch. Obtain a verified
+host procfs/namespace view through separately reviewed operator measures; do not
+disable the guard, substitute identifiers or run recovery with sudo.
+For historical recovery only, an optional, explicitly selected
+[root namespace witness](namespace-witness.md) can replace unavailable direct
+observation after separately reviewed installation/authorization. It is not
+needed by prospective managed-cache owned execution and replaces no historical
+source/boot/resource guard or orphan settlement authority. The same document
+describes the separate ledger-only inventory interface.
+Historical plan/apply requirements continue under
+[historical reconciliation](#historical-reconciliation-plan-and-apply), not in
+the prospective lifecycle below.
+
+## Prospective managed-cache owned execution
+
+New **supervised** KVM generations with managed ISO bindings record
+`managed-cache-owned-v1` at generation creation, before owned allocation. This
+is a supported cooperative lifecycle, not a new orphan-recovery mechanism.
+Direct managed-cache generations must use supervision instead; they cannot
+silently fall back to an unqualified cleanup mode. Existing journals are never
+upgraded by cleanup, a witness, or current source. The original retained run
+and frozen historical recovery profiles keep their old refusals.
+Direct `off` ISO installation and explicit image imports retain their separate
+existing lifecycle contract; they do not acquire this capability.
+
+### Supported boundary
+
+- The original supervisor must remain alive with its recorded birth identity;
+  its namespace FDs stay pinned during execution. Workers must still descend
+  from it, with admitted/gated, journalled sessions and settled synchronous
+  helper commands. Existing session scans/pidfd signalling concern those owned
+  workers, not a proof of global `/proc` visibility or host process absence.
+- The owning UID and participating managed writers are cooperative; root,
+  libvirt daemon and tools are trusted. Resources are private/non-exported;
+  unmanaged consumers and hostile same-UID writers are outside this contract.
+  Pending managed source claims, exact publication inode/link/owner and backing
+  dependency checks still deny unsafe disk cleanup. Shared cache bases are
+  never deleted by run cleanup. Storage stays traversable for QEMU (not 0700).
+  Non-export also excludes later symlink retargeting, pathname rebinding,
+  bind-mount exports and unregistered backing attachments. Single-link status
+  does not prove those absent; they are outside this cooperative contract.
+- Initial deployment is the intended **native host**, with existing
+  noninteractive libvirt authorization and complete, unfiltered domain/network
+  inventories. Neither self namespace equality nor a protected socket attests
+  physical-host mount/network equivalence from an arbitrary container.
+  A policy-filtered view is unsupported even if its internally consistent
+  omission cannot be detected. No host settings or privileges are auto-enabled.
+
+### Explicit endpoint and continuity
+
+The logical context remains `qemu:///system`; the separate recorded capability
+binds the transport to the root-owned compatibility socket
+`/run/libvirt/libvirt-sock` and protected canonical root-owned ancestors.
+Socket mode 0666 is normal: libvirt authentication authorizes access.
+All virsh and virt-install calls in the capability's scope, including cache
+producers and secondary storage/security queries, use the internally constructed:
+
+```text
+qemu+unix:///system?socket=/run/libvirt/libvirt-sock&mode=legacy
+```
+
+Monolithic libvirtd or the virtproxyd compatibility endpoint is supported;
+direct-only modular socket layouts refuse, without auto-enabling services.
+Socket activation is allowed; no daemon PID, enabled-unit or sudo probe is
+required. Before allocation the code queries domain capabilities and all/active/
+persistent domain and network inventories through that endpoint. Environment
+URI defaults cannot redirect it.
+The same closed-profile network/domain XML classifier runs twice before
+allocation, so unsupported existing attachments fail before a new generation
+allocates resources. Target-specific identity/dependency checks still run
+fresh under the graph lock at teardown.
+
+Parent/socket device+inode, daemon capability host UUID, boot, self net/mnt/pid/
+user namespace identities and the storage root identity are captured and
+revalidated. Every scoped command rechecks continuity; libvirt mutations also
+recheck daemon capability identity. Changed endpoints/views/storage or a dead
+original supervisor retain resources rather than adopting them. Host UUID is a
+daemon-reported continuity discriminator, not global host attestation.
+
+### Failed create and cleanup
+
+Only audited deterministic source/cache validation checkpoints may raise the
+typed settled-create failure after all preceding helper/RPC calls and ownership
+writes have returned. These produce `completion=id`, `outcome=FAILED` and an
+allowlisted checkpoint, with no `instances_ready`. This is neither successful
+create nor retry authority: start a new generation after cleanup.
+`CreateStopped` remains independent. Timeout, uncertain RPC, unknown exception,
+late publication failure or failed journal write stays unsealed and retains
+resources/lease. Current code cannot fabricate completion for an old operation.
+
+Under the shared storage graph lock, the new network tail validates the exact
+owned active **transient** network UUID/configuration and two stable endpoint
+observations of all active/persistent domain and network XML. Explicit references
+by name/UUID, opaque XML, unresolved forms outside the narrow literal-name case
+below, unexpected persistence, shared bridges
+or forms requiring kernel alias resolution refuse. There is no local `ip`
+alias lookup or claim of global host-network absence in this cleanup path.
+Ordinary allocation still uses its existing subnet discovery.
+Every network definition is independently classified even with no domains:
+plain libvirt-managed isolated/NAT/route/open bridges are supported, including
+ordinary default NAT and unrelated address-only routes. Explicit egress devices,
+forward/interface devices, existing-bridge/macvtap/OVS forms and opaque
+extensions require unsupported alias knowledge and refuse in either view.
+
+One narrowly typed missing-definition case is disjoint: a persistent domain
+absent from the active inventory, freshly reporting `shut off`, whose inactive
+XML has an ordinary `interface type='network'` with a plain
+`source network='OTHER_LITERAL_NAME'` and no resolved/mixed/opaque source.
+That attribute is a literal network name at the bound daemon, not a kernel
+interface alias. A different well-formed non-UUID-looking literal does not name
+the exact owned target, even if its old network definition is gone. Exact owned
+name/UUID/bridge references still deny cleanup; UUID-like missing names, active
+or uncertain domain state, extra source attributes, actual/bridge/direct
+attachments and opaque forms still refuse. This neither validates nor cleans
+the old domain/network and does not relax the generic legacy resolver.
+
+Deletion addresses only the exact UUID. The receipt confirms object absence
+**at the bound endpoint only**, explicitly not bridge/routes/host absence.
+Only after owned cleanup and the destroy worker's durable seal does the
+supervisor release its cooperative lease. Generic network dependency checks and
+historical recovery observation remain unchanged.
+Prospective private-disk eligibility requires the original live publication
+inode: missing disks refuse. The legacy fsync-absence branch does not grant
+retry authority after an unsealed unlink or failed journal write.
+
+For these live prospective private candidates only, pending source claims are
+checked structurally from their serialized capture without resolving/statting
+unrelated old files. Preallocation rejects malformed claims or unsupported
+contexts; the graph-locked candidate check repeats that validation and denies
+**any** recorded member matching its canonical recorded path **or** device/inode,
+even if the match might be coincidental. Well-formed disjoint claims do not
+assert that the old chain is currently valid or recoverable. Distinct-inode
+reflinks alone are not backing dependencies.
+
+Eligibility independently requires the current original supervisor capability
+and original unnamed-inode → durable journal → exclusive publication provenance,
+with the exact live candidate path/inode/owner/single link. Random names alone
+do not qualify. Generic/legacy pending checks and explicit live libvirt
+reference checks remain strict and unchanged.
+
+Only immediately after the builder's domain removal has returned and
+`domain-removed` is durably saved, a deterministic pending-claim refusal can
+produce the allowlisted `builder-domain-removed-pending-claims` `FAILED` seal.
+The catch covers only the pending check, not backend RPCs, timeouts or journal
+writes. A relevant dependency still denies deletion after that seal and keeps
+the lease/resources; it does not become cleanup or retry authority. A retained
+generation whose original supervisor ended cannot use this prospective path.
+
+No sudo namespace witness, installation or NOPASSWD grant is required here.
+Normal installation no longer installs the separate optional historical helper;
+an existing installed helper is deliberately left alone. Runtime acceptance of
+cold/warm/parallel cache use is separate tester evidence, not implied by this
+contract or mocked tests. See the
+[bounded native acceptance and open limits](../TESTING.md#bounded-managed-cache-acceptance-2026-11-27):
+the production unlocked admission read boundary remains unresolved, and no
+historical unsealed operation gains cleanup authority from the successful pair.
+
+## Historical reconciliation plan and apply
+
+**Only the profiled historical failed-create interface above uses the following
+plan, source-authentication and controller/PID-1 requirements. They are not
+requirements or instructions for prospective supervised-cache execution.**
+
+Dry-run requires already closed admission and writes only a private
+`failed-create-plan.json`, never the manifest, backend resources or lease.
+Existing supervisor/resource/cache-key locks are required; no cache lock is
+created. Apply uses supported admission closure and binds exact journal,
+source, boot, controller and measured runtime authority. It appends a **new**
+reconciliation operation; the original incomplete create remains unchanged.
+
+Complete same-boot worker/session quiescence, absent builder UUID/name
+inventories, exact disk inode/UID/0600/single-link publication, pending/foreign
+reference guards and agreeing dependency observations are mandatory. The host
+must first prove matching controller/PID-1 net, mount, PID and user namespaces;
+a complete procfs view alone is insufficient. Namespace checks apply before
+planning, admission changes, worker mutation and parent settlement.
+The host
+must separately qualify for the existing rootless standard-libvirt runtime
+measurement; unsupported hooks, packages, visibility or storage forms refuse.
+This reuses authenticated fixed-tool queries and exact UUID network destruction,
+not direct-generation eligibility or the old frozen source guard.
+
+A gated worker is journalled before mutation. Pure owned-inode unlink/fsync and
+network destruction have separate durable progress. The parent waits for its
+worker to exit, freshly verifies resources absent and publishes the distinct
+`failed-create-reconciled` receipt under the allocator lock last. That receipt
+explicitly has `successful_create: false`.
+The child uses the bounded inode-pinned resource-lock handoff wait because its
+gate may open before the parent releases that lock; ordinary callers remain
+fail-fast. Final network references, exact destroy and absence observation
+share one storage-graph lock, preventing cooperative peer attachment races.
+
+Retries accept only this operation's durable progress and fresh absence.
+Interrupted pure unlink can be reconciled without adopting replacement files.
+An unsettled `network-removing` RPC is never retried or inferred complete from
+an empty session/negative query; its lease remains held pending separate
+authority. No original completion seal is fabricated, and no generic create
+exception becomes cleanup authority. Peers and published caches remain untouched.
+
+Only mocked/private-fixture verification is recorded. Reviewer, security and
+tester approval must precede native dry-run/apply against retained resources.
+These instructions grant no native mutation authorization.

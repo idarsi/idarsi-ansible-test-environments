@@ -154,11 +154,7 @@ class BridgeBindingTests(unittest.TestCase):
             "fixture_bridge", cli.REPO / "scripts/isolated_runs/molecule_config.py",
         )
         self.bridge = importlib.util.module_from_spec(spec)
-        with patch.dict(sys.modules, {
-            "molecule.config": SimpleNamespace(Config=object),
-            "molecule.shell": SimpleNamespace(LOCAL_CONFIG=None),
-        }):
-            spec.loader.exec_module(self.bridge)
+        spec.loader.exec_module(self.bridge)
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
@@ -189,15 +185,14 @@ class BridgeBindingTests(unittest.TestCase):
                 patch.object(self.bridge.sys, "prefix", str(prefix)), \
                 patch.object(self.bridge.sys, "base_prefix", str(base_prefix)), \
                 patch.object(self.bridge.sys, "executable", str(executable or prefix / "bin/python3")), \
-                patch.object(self.bridge.sys, "__stdout__", io.StringIO()) as output, \
                 patch.object(self.bridge.sys, "__stderr__", io.StringIO()), \
-                patch.object(self.bridge, "ManagedConfig", return_value=config) as constructor:
+                patch.object(self.bridge, "load_config", return_value=config) as constructor:
             try:
-                self.bridge.main()
+                data = self.bridge.main()
             except SystemExit:
                 constructor.assert_not_called()
                 raise
-        return json.loads(output.getvalue()), config
+        return data, config
 
     def test_actual_current_next_bindings_override_config_without_environment_leak(self):
         for lane in ("ansible-current", "ansible-next"):

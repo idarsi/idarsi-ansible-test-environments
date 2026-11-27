@@ -1,5 +1,324 @@
 # Testing
 
+## Controller collection provisioning
+
+`tests/test_setup_venv_collections.py` runs only a copied installer with
+disposable Python/venv/pip/Galaxy stubs. Matching collections in a fixture HOME
+must not satisfy the required venv-local destination: setup forces the pinned
+requirements into that destination and checks both resulting manifest versions.
+Missing/wrong manifests and Galaxy failures prevent an installer success report.
+No real environment or dependency is installed or repaired by these tests.
+
+```bash
+python -B -m unittest discover -s tests -p 'test_setup_venv_collections.py' -v
+bash tests/test-setup-venv-refresh.sh
+```
+
+## Scoped config-response framing prerequisite
+
+The response-isolation portion of commit
+`7fc510d05cfce04e6dc60d70285e8ed9eee725e5` was backported explicitly for the
+managed-cache work. Unrelated diagnostics and additional parser-position
+reporting were not included. Dependency imports/configuration/shutdown keep
+ordinary stdout/stderr on a sink; only one fully serialized response uses the
+private non-inheritable descriptor. Parent imports and existing-only dispatch
+retain their separate behavior.
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_config_stdout.py' -v
+python -B -m unittest discover -s tests -p 'test_isolated_config_protocol.py' -v
+python -B -m unittest discover -s tests -p 'test_isolated_parser_portability.py' -v
+```
+
+The synthetic protocol matrix covers buffered/unbuffered streams, color,
+Python/OS writes, child output, stream replacement, atexit chatter, serialization
+failure, broken pipes and descriptor non-inheritance. It installs nothing and
+starts no backend. The observed aggregate malformed-JSON response was not
+preserved, so its exact payload/cause is not claimed proven. These regressions
+establish and fix a framing vulnerability, not a retrospective payload diagnosis.
+Failed-create producing-source profiles still authenticate the original frozen
+bytes; this backport neither refreshes their hashes nor executes their snapshots.
+
+## Managed ISO base-cache checks
+
+With the existing approved current controller activated:
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_base_cache*.py' -v
+bash tests/test-prepare-kvm-base-images.sh
+```
+
+These use disposable filesystem fixtures and mocked qemu/libvirt/guestfs
+commands, never guests or host changes. They cover cold publication/warm reuse,
+off/URL/tree selection, invalid/conflicting modes, full source mutation and
+symlink refusal, invalid/external-data/backed qcow2 refusal, stable private
+locks, concurrent no-replace publication and winner preservation on failure,
+builder intent before allocation, no builder data disks, retirement before
+success, and uncertain-build journal retention. Existing graph tests remain
+the overlay source-dependency/ownership checks. Interrupted cache staging is
+deliberately retained and no published-base GC is implemented.
+
+Security fixtures additionally cover real umask-077 cold/warm publication,
+mocked administrator preparation without privilege or host tools, exact-policy
+idempotence/conflict refusal, metadata-only ctime changes versus mid-read
+mutation, wrong UID/modes/type/MCS refusal, missing setup and incompatible
+provenance, capability gating, source-only security XML in live/persistent
+forms, print/patch/define/start ordering, and integrity after libguestfs
+customization. SELinux xattr observations and native command boundaries are
+mocked; actual labels are never changed by these tests.
+Administrator authority regressions simulate root real/effective UIDs with a
+publisher-owned storage parent, while requiring unchanged runtime refusal and
+pre-policy rejection of foreign owners, writable parents and symlink/traversal
+paths. Simulated chown never changes fixture or host ownership.
+Explicit-image normalization retains its pre-cache journal shape. Guest-proof
+regressions require unchanged read-only authority under auto/off and still
+reject unexpected cache fields in the journal; comparisons are not filtered.
+Source-authority regressions additionally require exact normalized-config
+equality after ctime-only ISO/Kickstart metadata changes and successful builder
+publication after an ISO metadata transition. Changed bytes (even with restored
+mtime), inode replacement, mtime-only drift, symlink substitution and metadata
+mutation during hashing still refuse. Older source-identity protocols are
+explicitly incompatible, never refreshed into an existing generation.
+
+Tester-owned acceptance targets separately exercise PostgreSQL with a local ISO:
+cold build then full role lifecycle, warm reuse with no builder, `off` direct
+install, concurrent same-recipe runs with distinct overlays, clean final owned
+cleanup with peer/base preservation, cooperative cancellation and uncertainty.
+Verify SELinux/libvirt traversal of the new managed namespace and compare ISO,
+Kickstart and published-base fingerprints. Do not infer native cache acceptance
+from historical image-import records below. Aggregate tests and native backend
+operations are not developer checks.
+Enforcing-SELinux cold/warm/concurrent acceptance additionally requires separately
+authorized administrator preparation of the cache root. The bounded acceptance
+below used prepared storage; this is not automatic installation/repair authority.
+Verify `virt_content_t:s0`, exact publisher UID/0444, source-only relabel opt-outs
+and unchanged base content/inode across customization, start, peer cleanup and
+final cleanup. No automatic DAC ownership transitions are supported.
+
+## Bounded managed-cache acceptance (2026-11-27)
+
+This is a **tester-owned, source-qualified acceptance record**, not a release
+qualification or a developer rerun. The helper source was based on
+`637048aba1418f3e9ef9e7e51e98440d0310943f` plus uncommitted changes; PostgreSQL
+source context was based on `bfe279176956a7e7a4978b390ef84fc68a5aea21` plus
+uncommitted changes. Full producing source snapshots and exact fixture commands
+are retained privately. Neither base commit alone identifies the tested bytes,
+and a later documentation/commit ref does not retroactively become the producer.
+
+The final private evidence manifest SHA-256 is:
+
+```text
+295c1aee67588fab94d81bea4fed210f4c983bfb15c88f5f462461f2e1ff7f05
+```
+
+Only this public summary/digest is recorded here: no private evidence, machine
+identifiers, connection details or generated guest artifacts are copied into
+the repository.
+
+| Check | Recorded result and boundary |
+| --- | --- |
+| Final `make validate` | Passed: 658 tests, zero failures/errors, two skips, plus shell/dependency checks. This helper aggregate is not the full role/backend/platform suite. |
+| Earlier cold local-ISO path | ISO → immutable base → COW guest; temporary builder retired; CREATE sealed. PostgreSQL prepare, converge, changed=0 idempotence and original verify passed. Its subsequent network cleanup failed: that earlier overall run remains a cleanup failure, not a retroactive end-to-end pass. |
+| Earlier PostgreSQL warm consumer | Reused the published base without a builder; PostgreSQL prepare/converge/changed=0/original verify passed. Peer failure caused the coordination barrier timeout; one consumer's ordinary cleanup sealed successfully. This was not a successful paired acceptance. |
+| Final bounded warm pair | Two concurrent supervised single-node Rocky 9 consumer fixtures exited 0, selected the existing same-recipe base and created no builders. These were bounded marker-writing fixtures, **not another full PostgreSQL lifecycle execution**. |
+| Isolation and peer survival | Distinct domain identities, overlay inodes, guest keys, networks and addresses; independent writes verified. After the first consumer cleaned up, the peer remained reachable and its writes survived. |
+| Final ownership/cleanup | Both CREATE and DESTROY operations sealed; both generations cleaned and cooperative leases released; all recorded worker sessions empty. Separate read-only absence checks confirmed the owned objects removed. |
+| Enforcing SELinux | Shared backing and dynamic overlay label/XML policy checks passed with SELinux enforcing. No witness/escalation was needed for the prospective runtime. |
+| Published base invariance | SHA-256, device/inode, size/mtime, publisher ownership/group, mode and SELinux context unchanged across parallel use and both cleanups. Passive monitoring observed three distinct ctime values; events can coalesce and do not attribute changes to a particular reader/process. |
+| Preservation | Older journals and foreign backend XML remained unchanged. Their resources were not cleaned or adopted. |
+
+The unchanged published-base SHA-256 was:
+
+```text
+7a082af358777731989a8c40c137da1843843eed68314a6737d9841b6c05d722
+```
+
+The final warm checks exercised the ordinary
+`scripts/test-run run --backend kvm --scenario <acceptance-scenario> <consumer-fixture>`
+interface with tester-generated fixtures. Exact invocations and producing
+fixture bytes remain in the digest-identified private bundle, not as new supported
+repository scenarios. No full cold rebuild was repeated for the final pair.
+
+### Open limits after acceptance
+
+- The pre-existing production unlocked admission/ledger-read boundary remains
+  unresolved; it was not introduced by this cache work.
+  It can race atomic manifest replacement; fixture start/close acknowledgements
+  stabilize the process tests but are **not a production fix**. Native success
+  does not remove that known limitation.
+- The earlier failed warm peer's exact changed identity field/writer remains
+  unproven: its snapshots omitted ctime. The final run demonstrates successful
+  use across observed metadata transitions, not retrospective causal attribution.
+- Older retained resources and unsealed operations remain retained. Empty
+  workers, preserved sources and this new pass do not authorize historical
+  cleanup, supervisor continuity substitution or frozen-profile refresh.
+- This does not qualify the full cold/off/cancellation/fault-injection,
+  controller/OS matrix, PostgreSQL scenario suite, GUI path or clean pinned
+  release. No maturity/production-readiness promotion is inferred.
+- Optional historical namespace-witness deployment/authorization is separate;
+  an already installed helper is left untouched. Final documentation/security
+  review and explicit commit authorization remain separate from test acceptance.
+
+## Profiled failed-create reconciliation checks
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_failed_create*.py' -v
+```
+
+Private temporary journals/files and mocked process/native boundaries cover
+original-create preservation, plan-only dry-run, gated-worker intent, journal/
+plan drift, cache/staging refusal, inode/mode/reference guards, pure unlink
+retry, uncertain RPC refusal, failed final-write lease retention, worker-before-
+allocator ordering and distinct terminal receipts. Inert source fixtures cover
+exact byte profiles, changed maps/bytes, no current-code fallback, symlinks,
+hardlinks/FIFO/mode guards, mid-read mutation, duplicate JSON and source drift.
+Test-only definitions cannot authorize a production source hash or path.
+
+Separately, all 35 reconstructed/preserved native producing texts matched the
+recorded digest-map entries in a read-only check. That is source-authentication
+evidence, not host qualification, live-resource proof or recovery acceptance.
+No retained-run manifest/admission/resource mutation was performed. The tester
+owns native read-only qualification and separately authorized apply after
+reviewer/security approval. Existing destroy-tail profiles remain frozen.
+Focused recovery regressions additionally assert graph-lock exclusion through
+final network observation/destroy/absence, namespace refusal before control or
+resource changes (including worker and parent settlement), and a real disposable
+Python child's early start while its parent still holds the resource lock.
+The child proves bounded handoff waiting before acquisition; all backend work
+remains mocked or absent, with no VM or retained-run mutation.
+Refusal-wire tests require exact closed codes/context, no stringification of
+exceptions, no private/native payload leakage, safe closed sinks and CLI
+forwarding of read-only `--dry-run --no-plan`. A successful no-plan fixture
+forbids manifest, plan and admission writes and preserves every existing file.
+Native read-only diagnosis can use that same supported no-plan path; unproven
+PID-1 namespace handles remain blockers, not fixture or fingerprint exceptions.
+
+## Optional namespace-witness and ledger inventory checks
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_namespace_witness*.py' -v
+python -B -m unittest discover -s tests -p 'test_isolated_retained_inventory.py' -v
+python -B -m unittest discover -s tests -p 'test_isolated_failed_create*.py' -v
+```
+
+The root observer is imported only as inert function definitions in tests; all
+root/proc/nsfs/sudo boundaries are mocked. No helper installation, sudo execution,
+root call, namespace mutation or backend observation occurs. Tests cover forged
+sudo identity, arbitrary requester/unknown ancestry, reused process births,
+credentials, pidfd exits, nsfs type/path drift, boot/nonce replay, malformed and
+oversized protocol, helper replacement/digest/modes, timeouts, exact fixed argv/
+environment, genuine mismatch without fallback and fresh explicit worker/parent
+policy binding. Source-pin checks bind the candidate to its documented SHA,
+not to an approved host deployment.
+
+Ledger-only tests preserve all existing files, forbid host-disk access/writes,
+refuse missing locks/temporary CLI state roots, and report missing history,
+unobserved identity and cross-boot/unknown evidence without deletion authority.
+The developer does not repeat the tester's live orphan inventory. Root/security
+review and explicit installation/invocation approval remain prerequisites to any
+real witness use; there are no automatic privileged updates or sudoers changes.
+Pipe-deadline regressions use disposable unprivileged Python children: one exits
+while stderr is a full unread blocking pipe; another has its ready stdin drained
+by a competing reader and must expire rather than block. A separate mocked
+EAGAIN case verifies retry without resetting the original request deadline.
+
+`test_isolated_namespace_witness_install.py` extracts the shipped launcher's literal
+bootstrap and executes its definitions only against private temporary fixtures.
+Destination constants and ownership are injected by tests only, never exposed
+as production arguments or environment overrides. Tests cover stable-source
+hashing, symlinks, unsafe owners/modes/hardlinks, directory rebinding, no-replace
+publication races, fsync/sealing order, identical inode-preserving reruns and
+post-publication durability failure. No sudo or privileged installation occurs;
+actual host deployment still needs administrator and security review.
+
+`test_isolated_namespace_witness_routing.py` uses relocated checkout paths with
+spaces and unrelated working directories. Host/base/venv steps are stubs;
+launcher sudo/Python commands and privilege branching are substituted only in
+private fixture copies. Tests cover default-all/KVM/Podman never installing the
+observer, obsolete environment values having no authority, host failure
+propagation, and the separate opt-in launcher's fixed isolated
+system-Python argv and literal stdin bootstrap without executing it as root.
+The routing tests and launcher Bash syntax check are registered in
+`scripts/test-scripts`; focused execution is:
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_namespace_witness*.py' -v
+```
+
+Normal installation is `./install.sh kvm` or `make install PROFILE=kvm`, without
+the observer. Separate opt-in installation is `scripts/install-namespace-witness`.
+Uninstall retains any machine-wide helper.
+No test grants sudoers/runtime NOPASSWD authority or performs actual installation.
+
+## Prospective managed-cache owned-resource checks
+
+Published-base hash regressions in `test_isolated_base_cache.py` use a
+deterministic two-thread barrier and real no-op chmod on a disposable 0444 base:
+only ctime changes during the interrupted read, while inode/size/mtime and bytes
+stay identical. Acceptance requires a second full stable expected hash. Other
+fixtures reject same-size byte mutation with restored mtime, inode replacement,
+mtime/security changes, read errors and unlimited metadata churn; mutable ISO
+reads remain strict. No real libvirt/customization is run.
+
+This reproduces a possible mechanism for the saved warm-peer failure, not its
+unrecorded native field/writer. Saved before/after snapshots omit ctime, and the
+producing guard did not report changed fields. Native causal attribution remains
+unproven; no expensive PostgreSQL/native retry is developer evidence here.
+
+`test_isolated_managed_owned.py` tests only mocked endpoint/process boundaries
+and private disposable ledgers. It covers protected 0666 compatibility sockets,
+explicit Unix legacy transport despite URI environment overrides, live original
+supervisor birth/pidfd ancestry, boot/namespace/storage/socket changes, daemon
+capability identity, active and persistent domain/network inventories, exact
+UUID references, unsupported/opaque/alias-dependent attachments, transient-only
+network deletion and endpoint-only receipts. Audited deterministic source/cache
+failures may seal `FAILED`; timeout, uncertain RPC, unknown exception and failed
+journal writes may not. Failed creates have no ready mapping or retry authority.
+Old generations cannot acquire this capability through cleanup.
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_managed_owned.py' -v
+```
+
+The developer does not invoke native libvirt, sudo, installers or aggregate
+tests. Cold-cache, warm-cache and parallel native acceptance remain the tester's
+responsibility; mocked checks are not host/platform qualification. Initial
+deployment assumes native-host execution and complete unfiltered authorized
+inventories through the multiplexed compatibility socket. Direct-only modular
+daemons and filtered authorization views are unsupported, not auto-configured.
+These mocked checks establish no runtime qualification for other platform or
+controller lanes. The bounded native record above separately identifies the
+actual guest/workload scope; it is not a complete host/guest platform matrix.
+
+Focused reviewer regressions also cover supervised guest-stop/start: the
+entire inspection/exclusivity/power-RPC sequence uses the recorded transport,
+and changed endpoint/original-supervisor bindings refuse before any inspection.
+All active and persistent network definitions are classified even with **no
+domains**; explicit forwarding devices, interface devices, opaque extensions and
+alias-dependent bridge modes refuse independently. Ordinary default NAT and
+unrelated address-only routes have positive fixtures. The closed XML profile
+does not claim support for arbitrary advanced DNS/NAT/portgroup extensions.
+Additional mocked regressions use a sanitized form of the recorded inactive
+`source network="itr-<24 hex>"` refusal: a shut-off persistent domain's plain
+different literal name may be disjoint without resolving a missing definition.
+Exact owned name/UUID/bridge, UUID-looking/invalid names, mixed or opaque sources,
+active/uncertain state and unsupported attachment forms still refuse. The same
+classifier runs before allocation and at teardown. These checks neither query
+native resources nor authorize rerunning a retained unsealed destroy.
+
+`test_isolated_private_pending.py` uses disposable private publications and
+ledger fixtures only. It covers disjoint stale/missing historical files without
+old-chain resolution, exact recorded path/device-inode denials, structural and
+preallocation refusals, changed candidate/publication or dead-supervisor
+refusals, shared builder/cleanup dispatch, and the narrow settled builder pending
+checkpoint. Generic stale-chain checks remain strict; a `FAILED` seal never
+overrides a relevant dependency. RPC or journal failures are not typed as
+settled pending refusals.
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_private_pending.py' -v
+```
+
 ## Existing-generation guest proof
 
 With an already activated approved controller and this checkout's helper binding:

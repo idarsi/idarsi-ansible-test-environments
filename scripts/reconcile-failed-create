@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Separate profiled failed-create reconciliation; never invoke through sudo."""
+import sys
+
+sys.dont_write_bytecode = True
+
+from isolated_runs.failed_create import main
+
+if __name__ == "__main__":
+    sys.exit(main())

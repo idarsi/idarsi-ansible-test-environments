@@ -274,7 +274,8 @@ this resolution itself; no TUI-side cache preparation is needed.
 
 For managed KVM use `examples/molecule-managed-kvm` and the
 [versioned lifecycle contract](isolated-test-runs.md). The same default-driver
-scenario runs directly with Molecule (no TUI/wrapper) or under `scripts/test-run
+scenario runs directly with Molecule using `KVM_BASE_IMAGE_MODE=off` or explicit
+`image_path` imports (no TUI/wrapper), or under `scripts/test-run
 run --backend kvm --scenario kvm-validation` for isolated cooperative parallel
 full tests. Keep its backend environment mapping. Helper v1 is required
 independently of venv location; dependency bootstrap resolves the real ephemeral
@@ -295,3 +296,32 @@ or passed test); the supervisor then stops workers and hard-powers-off exact
 owned VMs through `virsh destroy UUID` before deleting their private disks and
 network. It does not kill the supervisor or signal unrelated QEMU processes.
 Failed/uncertain host commands remain blocked, not converted into stop seals.
+## Managed ISO caching
+
+For **supervised** managed scenarios, regular local ISO sources default to a
+managed cold-build/warm-reuse base cache and per-test COW root disks. New direct
+generations with managed local-ISO cache bindings refuse before allocation:
+use `scripts/test-run run --backend kvm --scenario <scenario>` instead, or set
+`KVM_BASE_IMAGE_MODE=off` for ordinary direct Molecule ISO installation.
+URL sources and
+local installation trees retain direct installation in either mode. Explicit
+`image_path` keeps its existing import behavior. Managed cache entries are
+separate from the legacy shell cache: truncated legacy filenames cannot prove
+the full managed recipe and are not imported or used as mutable backing files.
+See the [managed cache contract](isolated-test-runs.md#managed-local-iso-base-cache)
+for trusted-owner permissions, immutable publication, concurrency and cleanup.
+Managed caching requires separately authorized administrator preparation with
+`scripts/prepare-managed-kvm-base-cache --owner <publisher-account>`, persistent
+shared-read-only `virt_content_t:s0` policy and libvirt `backingStoreInput`
+capability. Runtime checks actual labels, exact publisher UID and read-only
+modes; it never repairs them or disables SELinux. Only the managed backing
+source disables automatic DAC/SELinux relabeling; overlays remain dynamic.
+This changes managed execution only; ordinary legacy launcher behavior remains.
+Native PostgreSQL and concurrent-run verification remains tester-owned. The
+[2026-11-27 bounded acceptance](../TESTING.md#bounded-managed-cache-acceptance-2026-11-27)
+records earlier cold/PostgreSQL functional phases with their cleanup limitation,
+then successful two-consumer warm isolation, peer survival, enforcing-SELinux
+policy and sealed final cleanup. The final pair used marker-writing fixtures,
+not a repeated full PostgreSQL or cold-build suite. Evidence is tied to preserved
+dirty sources rather than a pinned release; the known production admission-read
+race and older retained resources remain unresolved.

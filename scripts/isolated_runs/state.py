@@ -178,8 +178,11 @@ class Store:
                 result.append(self.load(path.name))
         return result
 
-    def allocate(self, backend: str, context: dict, discover, role: Path, scenario: str) -> dict:
+    def allocate(self, backend: str, context: dict, discover, role: Path, scenario: str, *,
+                 managed_cache_owned=None) -> dict:
         """Discovery and reservation share one lock; a manifest IS the lease."""
+        if managed_cache_owned is not None and backend != "kvm":
+            raise RunError("Managed owned capability requires a new KVM generation")
         with lock(self.root / ".allocator.lock"):
             occupied = list(discover())
             for run in self.runs():
@@ -207,5 +210,7 @@ class Store:
                 "role": str(role), "scenario": scenario, "network": None,
                 "guests": [], "workers": [], "config": None,
             }
+            if managed_cache_owned is not None:
+                data["managed_cache_owned"] = managed_cache_owned
             self.save(data)
             return data

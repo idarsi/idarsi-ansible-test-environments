@@ -12,8 +12,9 @@ import tempfile
 import uuid
 import xml.etree.ElementTree as ET
 
-from .backends import Backend, REPO, validate_platforms
+from .backends import Backend, REPO, base_image_mode, validate_platforms
 from . import admission
+from . import managed_owned
 from .discovery import command, discover, podman_context
 from .processes import spawn, stop_workers
 from .state import RunError, Store, atomic_json, lock
@@ -69,6 +70,12 @@ def cleanup_locked(store: Store, run_id: str) -> None:
     data = store.load(run_id)
     if data["status"] == "cleaned":
         return
+    if managed_owned.KEY in data:
+        from .storage import Storage
+
+        # A retained capability is not authority to resume a dead supervisor.
+        # Refuse before admission writes or signals, not only before deletion.
+        managed_owned.validate(data[managed_owned.KEY], Storage())
     if "mutation_protocol" in data and data["mutation_protocol"] != "sealed-v1":
         raise RunError("Unsupported mutation protocol; retaining resources and lease")
     if data.get("mode") == "direct":
@@ -189,15 +196,22 @@ def lifecycle(store: Store, action: str, run_id: str) -> None:
                     mapping({"ephemeral_directory": expected["ephemeral"]}, [])
                     return
                 require_completed(data, quiescent=False)
+                if any(operation.get("outcome") == "FAILED" for operation in data["operations"]):
+                    raise RunError("Failed managed create cannot be retried; start a new generation")
                 operation_id = str(uuid.uuid4())
                 data["operations"].append({
                     "id": operation_id, "action": "create", "worker": worker,
                 })
                 store.save(data)
-            from .cooperative_stop import CreateStopped, seal_stopped_create
+            from .cooperative_stop import (
+                CreateStopped, SettledCreateFailure, seal_failed_create, seal_stopped_create,
+            )
 
             try:
                 instances = Backend(store, data).create(data["config"]["platforms"])
+            except SettledCreateFailure as failure:
+                seal_failed_create(store, run_id, operation_id, failure)
+                raise RunError("Managed create failed; supervisor will clean only its owned resources") from failure
             except CreateStopped as stopped:
                 seal_stopped_create(store, run_id, operation_id, stopped)
                 raise RunError(
@@ -251,6 +265,7 @@ def lifecycle(store: Store, action: str, run_id: str) -> None:
             store.save(data)
 
 
+@managed_owned.generation
 def run(args, store: Store) -> int:
     role = Path(args.role).resolve(strict=True)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", args.scenario):
@@ -264,9 +279,33 @@ def run(args, store: Store) -> int:
     config = parse_configuration(role, args.scenario, environment)
     config["platforms"] = validate_platforms(
         args.backend, config.get("platforms"), role / "molecule" / args.scenario,
+        cache_mode=base_image_mode(config) if args.backend == "kvm" else None,
     )
     context = {"podman": podman_context(), "libvirt": "qemu:///system"}
-    data = store.allocate(args.backend, context, discover, role, args.scenario)
+    if args.backend == "kvm" and any(item.get("_base_binding") for item in config["platforms"]):
+        from .storage import Storage
+
+        storage = Storage()
+        binding = managed_owned.capture(storage)
+        with managed_owned.transport(binding, storage):
+            from .storage_references import private_pending_claims
+
+            private_pending_claims(store, context)
+            # Immutable warm entries can be fully checked before reserving any
+            # run resources. Absence still means an ordinary cold build.
+            from .base_cache import BaseCache
+
+            cache = BaseCache(storage)
+            for warm_binding in {
+                item["_base_binding"]["key"]: item["_base_binding"]
+                for item in config["platforms"] if item.get("_base_binding")
+            }.values():
+                cache.lookup(warm_binding)
+            data = store.allocate(
+                args.backend, context, discover, role, args.scenario, managed_cache_owned=binding,
+            )
+    else:
+        data = store.allocate(args.backend, context, discover, role, args.scenario)
     run_id = data["id"]
     # Public control identity: first stdout line, flushed before ANY worker.
     # Consumers latch it once; later worker output must never replace it.

@@ -14,6 +14,13 @@ PODMAN = ["podman", "--remote=false"]
 
 def command(argv: list, timeout: int = 60, **kwargs) -> str:
     """Execute without a shell and with bounded backend command duration."""
+    from .managed_owned import active, command_binding
+
+    argv = command_binding(argv)
+    if active():
+        # Prospective execution requires already available noninteractive
+        # authorization; never let a helper read an authentication response.
+        kwargs["stdin"] = subprocess.DEVNULL
     try:
         result = subprocess.run(
             argv, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

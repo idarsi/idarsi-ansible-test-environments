@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 0 ]]; then
+  printf 'Usage: %s\n' "$0" >&2
+  exit 2
+fi
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+source_file="$script_dir/namespace-witness-root.py"
+command=(/usr/bin/python3 -I - "$source_file")
+if (( EUID != 0 )); then
+  command=(/usr/bin/sudo -- "${command[@]}")
+fi
+
+# Administrator authorizes these bootstrap bytes, not repository Python code.
+"${command[@]}" <<'PY'
+import sys
+sys.dont_write_bytecode = True
+import contextlib
+import hashlib
+import os
+from pathlib import Path
+import stat
+
+EXPECTED = "01b68bd9198705924514868c01bf57d6a2b6a42cddffffba426451c7f687c1a0"
+PREFIX = ("usr", "local", "libexec")
+DIRECTORY = "idarsi-test-environments"
+NAME = "namespace-witness.py"
+LIMIT = 128 * 1024
+FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+class Refused(Exception):
+    pass
+
+def identity(info):
+    return (info.st_dev, info.st_ino, info.st_uid, info.st_gid, info.st_mode,
+            info.st_nlink, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+def read_bytes(fd):
+    before = os.fstat(fd)
+    if not stat.S_ISREG(before.st_mode) or before.st_size > LIMIT:
+        raise Refused()
+    os.lseek(fd, 0, os.SEEK_SET)
+    result = bytearray()
+    while block := os.read(fd, min(65536, LIMIT + 1 - len(result))):
+        result.extend(block)
+        if len(result) > LIMIT:
+            raise Refused()
+    if identity(before) != identity(os.fstat(fd)) or len(result) != before.st_size:
+        raise Refused()
+    return bytes(result)
+
+@contextlib.contextmanager
+def source_fd(path):
+    fd = os.open("/", os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for part in path.parts[1:-1]:
+            child = os.open(part, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        child = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd)
+        os.close(fd)
+        fd = child
+        yield fd
+    finally:
+        os.close(fd)
+
+def candidate(value):
+    path = Path(value)
+    if not path.is_absolute() or str(path) != value or ".." in path.parts or path.name != "namespace-witness-root.py":
+        raise Refused()
+    with source_fd(path) as fd:
+        before = os.fstat(fd)
+        if before.st_nlink != 1:
+            raise Refused()
+        data = read_bytes(fd)
+        with source_fd(path) as again:
+            if identity(before) != identity(os.fstat(fd)) or identity(before) != identity(os.fstat(again)):
+                raise Refused()
+    if hashlib.sha256(data).hexdigest() != EXPECTED:
+        raise Refused()
+    return data
+
+def safe_directory(fd, exact=False, search=True):
+    info = os.fstat(fd)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise Refused()
+    if search and not info.st_mode & 0o001:
+        raise Refused()
+    if exact and (info.st_gid != 0 or stat.S_IMODE(info.st_mode) != 0o755):
+        raise Refused()
+
+def same_entry(parent, name, fd):
+    info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    pinned = os.fstat(fd)
+    if (info.st_dev, info.st_ino) != (pinned.st_dev, pinned.st_ino) or not stat.S_ISDIR(info.st_mode):
+        raise Refused()
+
+def child_directory(parent, name, create=False, exact=False):
+    created = False
+    if create:
+        try:
+            os.mkdir(name, 0o700, dir_fd=parent)
+            created = True
+        except FileExistsError:
+            pass
+    fd = os.open(name, FLAGS, dir_fd=parent)
+    try:
+        safe_directory(fd, search=not created)
+        same_entry(parent, name, fd)
+        if created:
+            # New verified directory only. Existing objects are never repaired.
+            if os.fstat(fd).st_mode & 0o077:
+                raise Refused()
+            os.fchown(fd, 0, 0)
+            os.fchmod(fd, 0o755)
+            os.fsync(fd)
+            os.fsync(parent)
+        safe_directory(fd, exact=exact)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+@contextlib.contextmanager
+def destination(create):
+    fd = os.open("/", FLAGS)
+    try:
+        safe_directory(fd)
+        for index, name in enumerate(PREFIX):
+            child = child_directory(fd, name, create=create and index == len(PREFIX) - 1)
+            os.close(fd)
+            fd = child
+        child = child_directory(fd, DIRECTORY, create=create, exact=True)
+        os.close(fd)
+        fd = child
+        yield fd
+    finally:
+        os.close(fd)
+
+def current_destination(fd):
+    with destination(False) as current:
+        a, b = os.fstat(fd), os.fstat(current)
+        if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino):
+            raise Refused()
+
+def verified_file(fd, mode, links):
+    info = os.fstat(fd)
+    if (
+        not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_gid != 0
+        or stat.S_IMODE(info.st_mode) != mode or info.st_nlink != links
+        or hashlib.sha256(read_bytes(fd)).hexdigest() != EXPECTED
+    ):
+        raise Refused()
+
+def existing(fd):
+    try:
+        target = os.open(NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd)
+    except FileNotFoundError:
+        return False
+    try:
+        before = identity(os.fstat(target))
+        verified_file(target, 0o644, 1)
+        if before != identity(os.fstat(target)) or before != identity(os.stat(NAME, dir_fd=fd, follow_symlinks=False)):
+            raise Refused()
+        return True
+    finally:
+        os.close(target)
+
+def install(source):
+    data = candidate(source)  # Invalid source cannot create privileged directories.
+    with destination(True) as directory:
+        current_destination(directory)
+        if existing(directory):
+            os.fsync(directory)
+            return "already-installed"
+        staged = os.open(".", os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0o600, dir_fd=directory)
+        try:
+            info = os.fstat(staged)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 0:
+                raise Refused()
+            os.fchown(staged, 0, 0)
+            remaining = memoryview(data)
+            while remaining:
+                remaining = remaining[os.write(staged, remaining):]
+            os.fchmod(staged, 0o444)
+            os.fsync(staged)
+            verified_file(staged, 0o444, 0)
+            current_destination(directory)
+            os.fchmod(staged, 0o644)
+            os.fsync(staged)
+            verified_file(staged, 0o644, 0)
+            alias = "/proc/self/fd/" + str(staged)
+            if identity(os.stat(alias)) != identity(os.fstat(staged)):
+                raise Refused()
+            try:
+                os.link(alias, NAME, dst_dir_fd=directory, follow_symlinks=True)
+            except FileExistsError:
+                # Concurrent winner must pass the same exact checks.
+                if not existing(directory):
+                    raise Refused()
+                current_destination(directory)
+                os.fsync(directory)
+                return "already-installed"
+            os.fsync(directory)
+            current_destination(directory)
+            if not existing(directory):
+                raise Refused()
+            return "installed"
+        finally:
+            # Closing an unpublished inode discards it. Never unlink a target,
+            # including a concurrent winner or a committed file after failure.
+            os.close(staged)
+
+def main():
+    try:
+        if (
+            os.getuid() != 0 or os.geteuid() != 0 or not sys.flags.isolated
+            or sys.executable != "/usr/bin/python3" or len(sys.argv) != 2
+        ):
+            raise Refused()
+        print(install(sys.argv[1]))
+        return 0
+    except Exception:
+        print("namespace-witness installation refused; no existing target was replaced", file=sys.stderr)
+        return 1
+
+if __name__ == "__main__":
+    sys.exit(main())
+PY

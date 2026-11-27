@@ -8,7 +8,7 @@ import sys
 import uuid
 import xml.etree.ElementTree as ET
 
-from . import admission
+from . import admission, managed_owned
 from .backends import Backend, REPO
 from .discovery import VIRSH, command, libvirt_networks
 from .network_references import owned_bridge
@@ -274,7 +274,13 @@ def inspect_domain(backend: Backend, guest: dict) -> str:
 def execute(store, data: dict, operation: dict) -> dict:
     """Caller holds resources; graph lock bounds validation and exact-UUID RPC."""
     validate_intent(operation)
-    backend = Backend(store, data)
+    return _execute(Backend(store, data), operation)
+
+
+@managed_owned.backend_scope
+def _execute(backend: Backend, operation: dict) -> dict:
+    """Bind every inspection, secondary query and power RPC, not only deletion."""
+    data, store = backend.data, backend.store
     if data["context"].get("libvirt") != "qemu:///system":
         raise RunError("Unsupported libvirt context")
     guests = [g for g in data["guests"] if g.get("logical") == operation["guest"]]

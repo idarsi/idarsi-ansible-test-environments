@@ -1,10 +1,12 @@
 """Cooperative stop with owned Python sessions; no backend commands are run."""
 
 from contextlib import ExitStack
+import io
 import json
 import os
 from pathlib import Path
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -14,7 +16,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from isolated_runs import admission, cli, cooperative_stop, processes
+from isolated_runs import admission, cli, cooperative_stop, processes, state
 from isolated_runs.state import RunError, Store, lock
 
 
@@ -27,8 +29,21 @@ def wait_for(predicate, timeout=5):
         time.sleep(0.01)
 
 
+def close_then_acknowledge(close, store, run_id, directory):
+    """Fixture ordering only: do not race the real close's final ledger read."""
+    result = close(store, run_id)
+    (directory / "close.returned").touch()
+    return result
+
+
 def fixture_worker(root, run_id, mode, directory):
     """Run only as a separately journalled, fixture-owned Python session."""
+    # Like the production exec gate, release the child only after the parent
+    # commits both worker identities. Reading before this token can race the
+    # parent's atomic replacement: an already-open old inode then has nlink=0
+    # and correctly fails Store.load's strict private-manifest check.
+    if sys.stdin.readline() != "go\n":
+        raise RuntimeError("Missing fixture start token")
     store = Store(Path(root))
     directory = Path(directory)
     data = store.load(run_id)
@@ -49,9 +64,6 @@ def fixture_worker(root, run_id, mode, directory):
         raise SystemExit(0)
 
     signal.signal(signal.SIGTERM, terminated)
-    # The parent persists both immutable session identities before releasing us.
-    if sys.stdin.readline() != "go\n":
-        raise RuntimeError("Missing fixture start token")
     if mode == "queued":
         (directory / "queued.enter").touch()
         try:
@@ -72,6 +84,11 @@ def fixture_worker(root, run_id, mode, directory):
                 store.save(fresh)
             (directory / "active.ready").touch()
             wait_for(lambda: admission.gate(store, run_id)["state"] == "closed")
+            if mode == "finish":
+                # Gate visibility precedes admission.close's final Store.load.
+                # This fixture does not exercise that production read boundary:
+                # only seal after the parent acknowledges the real close return.
+                wait_for(lambda: (directory / "close.returned").exists())
             if mode == "timeout":
                 wait_for(lambda: (directory / "release").exists())
             if mode != "missing":
@@ -91,6 +108,100 @@ def fixture_worker(root, run_id, mode, directory):
     "Linux procfs and pidfd signalling are required",
 )
 class CooperativeStopProcessTests(unittest.TestCase):
+    def test_close_ack_follows_successful_close_return_and_preserves_result(self):
+        with tempfile.TemporaryDirectory(prefix="close-ack-order-") as temporary:
+            directory = Path(temporary)
+            marker = directory / "close.returned"
+            result = object()
+
+            def close(store, run_id):
+                self.assertEqual(("fixture-store", "fixture-run"), (store, run_id))
+                self.assertFalse(marker.exists())
+                return result
+
+            self.assertIs(
+                result,
+                close_then_acknowledge(close, "fixture-store", "fixture-run", directory),
+            )
+            self.assertTrue(marker.exists())
+            marker.unlink()
+
+            def refused(*_):
+                self.assertFalse(marker.exists())
+                raise RunError("fixture close refused")
+
+            with self.assertRaisesRegex(RunError, "fixture close refused"):
+                close_then_acknowledge(refused, "fixture-store", "fixture-run", directory)
+            self.assertFalse(marker.exists())
+
+    def test_invalid_start_token_cannot_open_the_fixture_ledger(self):
+        with patch.object(sys, "stdin", io.StringIO("not-go\n")), patch.object(
+            sys.modules[__name__], "Store",
+        ) as store:
+            with self.assertRaisesRegex(RuntimeError, "Missing fixture start token"):
+                fixture_worker("unused-root", "unused-run", "queued", "unused-directory")
+        store.assert_not_called()
+
+    def test_initial_ledger_read_follows_parent_start_token(self):
+        events = []
+
+        class ReadReached(Exception):
+            pass
+
+        class Gate:
+            def readline(self):
+                events.append("start-token")
+                return "go\n"
+
+        class Ledger:
+            def load(self, run_id):
+                events.append(("load", run_id))
+                raise ReadReached()
+
+        def ledger(root):
+            events.append(("store", root))
+            return Ledger()
+
+        with patch.object(sys, "stdin", Gate()), patch.object(
+            sys.modules[__name__], "Store", side_effect=ledger,
+        ):
+            with self.assertRaises(ReadReached):
+                fixture_worker("unused-root", "unused-run", "queued", "unused-directory")
+        self.assertEqual(
+            ["start-token", ("store", Path("unused-root")), ("load", "unused-run")],
+            events,
+        )
+
+    def test_pre_gate_atomic_replace_explains_strict_manifest_refusal(self):
+        """Pin the causal nlink=0 interleaving, without weakening the reader."""
+        with tempfile.TemporaryDirectory(prefix="manifest-open-replace-") as temporary:
+            store = Store(Path(temporary) / "state")
+            data = store.allocate("kvm", {}, lambda: [], Path(temporary), "fixture-only")
+            path = store.directory(data["id"]) / "manifest.json"
+            original = path.stat()
+            real_fstat = os.fstat
+            observed = []
+
+            def replace_after_open(fd):
+                info = real_fstat(fd)
+                if (
+                    (info.st_dev, info.st_ino) == (original.st_dev, original.st_ino)
+                    and not observed
+                ):
+                    # Production's private atomic writer, not write_text/chmod.
+                    store.save(data)
+                    info = real_fstat(fd)
+                    observed.append((info.st_uid, stat.S_IMODE(info.st_mode), info.st_nlink))
+                return info
+
+            with patch.object(state.os, "fstat", side_effect=replace_after_open):
+                with self.assertRaisesRegex(RunError, "private regular file"):
+                    store.load(data["id"])
+            self.assertEqual([(os.getuid(), 0o600, 0)], observed)
+            self.assertEqual(0o600, stat.S_IMODE(path.stat().st_mode))
+            self.assertEqual(1, path.stat().st_nlink)
+            self.assertEqual(data, store.load(data["id"]))
+
     def test_active_mutation_seals_before_signals_and_queued_admission_is_denied(self):
         self.run_scenario("finish")
 
@@ -140,6 +251,7 @@ class CooperativeStopProcessTests(unittest.TestCase):
 
                 real_stop = cli.stop_workers
                 real_drain = cooperative_stop.drain_mutations
+                real_close = admission.close
 
                 def stop(fresh):
                     self.assertTrue((directory / "active.sealed").exists())
@@ -157,6 +269,10 @@ class CooperativeStopProcessTests(unittest.TestCase):
                     cli, "cleanup_sealed_locked"
                 ) as backend_cleanup, patch.object(
                     cooperative_stop, "drain_mutations", side_effect=drain,
+                ), patch.object(
+                    admission, "close", side_effect=lambda current_store, current_id: close_then_acknowledge(
+                        real_close, current_store, current_id, directory,
+                    ),
                 ):
                     if mode == "finish":
                         cli.cleanup(store, run_id)

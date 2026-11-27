@@ -105,8 +105,35 @@ esac
 "$python_bin" -m venv --clear "$venv"
 "$venv/bin/python" -m pip install --disable-pip-version-check -r "$repo_root/environments/$environment/requirements.txt"
 "$venv/bin/ansible-galaxy" collection install \
+  --force \
   --collections-path "$venv/collections" \
   -r "$repo_root/environments/$environment/requirements.yml"
+
+# Galaxy otherwise accepts matching collections from its other search paths,
+# although activation below deliberately uses the venv-local path first.
+# A zero exit is not sufficient: verify exactly the destination we provisioned.
+for collection in ansible.posix containers.podman; do
+  expected=$(awk -F'"' -v name="$collection" '
+    $0 == "  - name: \"" name "\"" { getline; print $2; exit }
+  ' "$repo_root/environments/$environment/requirements.yml")
+  manifest="$venv/collections/ansible_collections/${collection/./\/}/MANIFEST.json"
+  installed=$("$venv/bin/python" - "$manifest" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as stream:
+        print(json.load(stream).get("collection_info", {}).get("version", ""))
+except (OSError, ValueError, AttributeError):
+    pass
+PY
+)
+  if [[ -z "$expected" || "$installed" != "$expected" ]]; then
+    printf 'Collection provisioning failed: %s requires %s at %s (observed: %s).\n' \
+      "$collection" "$expected" "$manifest" "${installed:-missing}" >&2
+    exit 1
+  fi
+done
 
 # Expose shared lifecycle files and pinned collections to role repositories.
 cat >>"$venv/bin/activate" <<ACTIVATE_HOOK
