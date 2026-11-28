@@ -77,6 +77,202 @@ class ImportCopyTests(unittest.TestCase):
     def bind(self):
         return image_import.bind(str(self.source), str(self.source))
 
+    def test_sibling_activity_between_qualification_walks_keeps_leaf_exact(self):
+        binding = self.bind()
+        leaf = image_import.security
+        with image_import.source_file(str(self.source)) as fd:
+            original = leaf(fd)
+        sibling = self.root / "unrelated-overlay"
+        sibling.write_bytes(b"unrelated fixture bytes")
+        self.assertNotEqual(binding["sources"]["image"]["ancestors"][-1]["ctime"],
+                            self.root.stat().st_ctime_ns)
+        image_import.verify_sources(binding)
+        sibling.unlink()
+        image_import.verify_sources(binding)
+        with image_import.source_file(str(self.source)) as fd:
+            self.assertEqual(original, leaf(fd))
+            self.assertEqual(binding["recipe"]["sha256"],
+                             image_import.bounded_digest(fd, binding["recipe"]["size"]))
+
+    def test_sibling_activity_during_pinned_read_keeps_leaf_exact(self):
+        binding = self.bind()
+        sibling = self.root / "unrelated-overlay"
+        with image_import.source_file(str(self.source), expected=binding["sources"]["image"]["ancestors"]) as fd:
+            original = image_import.security(fd)
+            sibling.write_bytes(b"unrelated fixture bytes")
+            sibling.unlink()
+            self.assertEqual(binding["recipe"]["sha256"],
+                             image_import.bounded_digest(fd, binding["recipe"]["size"]))
+            self.assertEqual(original, image_import.security(fd))
+        self.assertNotEqual(binding["sources"]["image"]["ancestors"][-1]["ctime"],
+                            self.root.stat().st_ctime_ns)
+
+    def test_sibling_activity_before_and_during_bounded_fixture_copy(self):
+        binding = self.bind()
+        sibling = self.root / "unrelated-overlay"
+        sibling.write_bytes(b"unrelated fixture bytes")
+        actual = image_import.bounded_digest
+        def activity(fd, size, *, target=None):
+            sibling.unlink()
+            sibling.write_bytes(b"new unrelated fixture bytes")
+            return actual(fd, size, target=target)
+        destination = self.storage.root / "fixture-only-copy"
+        fd = os.open(destination, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with patch.object(image_import, "bounded_digest", side_effect=activity):
+                image_import.copy_bound(binding, fd)
+        finally:
+            os.close(fd)
+        self.assertEqual(self.source.read_bytes(), destination.read_bytes())
+        image_import.verify_sources(binding)
+
+    def test_two_qualifiers_with_sibling_activity_are_independent(self):
+        second = self.root / "second-selected.qcow2"
+        second.write_bytes(b"second standalone fixture")
+        second.chmod(0o644)
+        barrier = threading.Barrier(2)
+        actual = image_import.descriptor
+        def synchronized(fd):
+            actual(fd)
+            barrier.wait(timeout=5)
+            sibling = self.root / ("unrelated-" + str(threading.get_ident()))
+            sibling.write_bytes(b"unrelated fixture bytes")
+            sibling.unlink()
+            barrier.wait(timeout=5)
+        results, errors = [], []
+        def qualify(source):
+            try:
+                results.append(image_import.bind(str(source), str(source)))
+            except BaseException as error:
+                errors.append(error)
+        with patch.object(image_import, "descriptor", side_effect=synchronized):
+            threads = [threading.Thread(target=qualify, args=(source,)) for source in (self.source, second)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(10)
+        self.assertTrue(all(not thread.is_alive() for thread in threads))
+        self.assertEqual([], errors)
+        self.assertEqual(2, len(results))
+        for result in results:
+            image_import.verify_sources(result)
+
+    def test_ancestor_uid_gid_and_safe_mode_drift_report_only_fields_and_depth(self):
+        binding = self.bind()
+        original = os.fstat
+        root = self.root.stat()
+        for field, value in (("uid", 0 if root.st_uid else root.st_uid + 100000),
+                             ("gid", root.st_gid + 1),
+                             ("mode", (root.st_mode & ~0o777) | 0o711)):
+            def changed(fd):
+                info = original(fd)
+                if (info.st_dev, info.st_ino) != (root.st_dev, root.st_ino):
+                    return info
+                values = {name: getattr(info, name) for name in (
+                    "st_dev", "st_ino", "st_uid", "st_gid", "st_mode", "st_ctime_ns",
+                )}
+                values["st_" + field] = value
+                return SimpleNamespace(**values)
+            with self.subTest(field=field), patch.object(os, "fstat", side_effect=changed):
+                with self.assertRaises(RunError) as caught:
+                    image_import.verify_sources(binding)
+                text = str(caught.exception)
+                self.assertIn("fields=" + field, text)
+                self.assertRegex(text, r"depth=[0-9]+")
+                self.assertNotIn(str(self.root), text)
+                self.assertNotIn(str(value), text.split("; fields=")[-1])
+
+    def test_ancestor_access_default_or_unreadable_acl_refuses_with_finite_diagnostic(self):
+        binding = self.bind()
+        original = os.getxattr
+        for acl in ("system.posix_acl_access", "system.posix_acl_default", "unreadable"):
+            def changed(target, name, *args, **kwargs):
+                if (isinstance(target, str) and target.startswith("/proc/self/fd/")
+                        and Path(os.readlink(target)) == self.root and name.startswith("system.posix_acl")):
+                    if acl == "unreadable":
+                        raise PermissionError("private synthetic ACL query failure")
+                    if name == acl:
+                        return b"synthetic named ACL"
+                return original(target, name, *args, **kwargs)
+            with self.subTest(acl=acl), patch.object(os, "getxattr", side_effect=changed):
+                with self.assertRaisesRegex(RunError, r"depth=[0-9]+; fields=acl") as caught:
+                    image_import.verify_sources(binding)
+                self.assertNotIn("private synthetic", str(caught.exception))
+
+    def test_ancestor_filesystem_classification_changes_or_becomes_unqualified(self):
+        from isolated_runs import recovery_system
+        binding = self.bind()
+        original = recovery_system.containing
+        captured = binding["sources"]["image"]["ancestors"][-1]["filesystem"]
+        for filesystem in ("xfs" if captured != "xfs" else "ext4", "nfs4"):
+            def changed(mounts, path):
+                result = original(mounts, path)
+                return {**result, "filesystem": filesystem} if path == self.root else result
+            with self.subTest(filesystem=filesystem), patch.object(
+                recovery_system, "containing", side_effect=changed,
+            ):
+                with self.assertRaisesRegex(RunError, r"depth=[0-9]+; fields=filesystem"):
+                    image_import.verify_sources(binding)
+
+    def test_ancestor_directory_replacement_before_walk_is_not_sibling_activity(self):
+        directory = self.root / "selected-input"
+        directory.mkdir(mode=0o755)
+        self.source = self.source.rename(directory / self.source.name)
+        binding = self.bind()
+        original = self.source.read_bytes()
+        directory.rename(self.root / "old-input")
+        directory.mkdir(mode=0o755)
+        self.source.write_bytes(original)
+        self.source.chmod(0o644)
+        with self.assertRaisesRegex(RunError, r"phase=expected; depth=[0-9]+; fields=inode"):
+            image_import.verify_sources(binding)
+
+    def test_midread_ancestor_symlink_rebinding_is_caught_by_fresh_raw_walk(self):
+        directory = self.root / "selected-input"
+        directory.mkdir(mode=0o755)
+        self.source = self.source.rename(directory / self.source.name)
+        binding = self.bind()
+        with self.assertRaisesRegex(RunError, r"phase=rewalk; depth=[0-9]+; fields=topology"):
+            with image_import.source_file(str(self.source), expected=binding["sources"]["image"]["ancestors"]) as fd:
+                directory.rename(self.root / "old-input")
+                directory.symlink_to(self.root / "old-input", target_is_directory=True)
+                self.assertEqual(binding["recipe"]["sha256"],
+                                 image_import.bounded_digest(fd, binding["recipe"]["size"]))
+
+    def test_midread_ancestor_inode_rebinding_is_caught_even_with_same_leaf_bytes(self):
+        directory = self.root / "selected-input"
+        directory.mkdir(mode=0o755)
+        self.source = self.source.rename(directory / self.source.name)
+        binding = self.bind()
+        original = self.source.read_bytes()
+        with self.assertRaisesRegex(RunError, r"phase=rewalk; depth=[0-9]+; fields=inode"):
+            with image_import.source_file(str(self.source), expected=binding["sources"]["image"]["ancestors"]) as fd:
+                directory.rename(self.root / "old-input")
+                directory.mkdir(mode=0o755)
+                self.source.write_bytes(original)
+                self.source.chmod(0o644)
+                self.assertEqual(binding["recipe"]["sha256"],
+                                 image_import.bounded_digest(fd, binding["recipe"]["size"]))
+
+    def test_leaf_content_with_restored_mtime_and_ctime_only_changes_still_refuse(self):
+        binding = self.bind()
+        original = self.source.stat()
+        self.source.write_bytes(b"x" * original.st_size)
+        os.utime(self.source, ns=(original.st_atime_ns, original.st_mtime_ns))
+        with self.assertRaises(RunError):
+            image_import.verify_sources(binding)
+        self.assertEqual(original.st_mtime_ns, self.source.stat().st_mtime_ns)
+        binding = self.bind()
+        self.source.chmod(0o600)
+        self.source.chmod(0o644)
+        with self.assertRaises(RunError):
+            image_import.verify_sources(binding)
+        binding = self.bind()
+        with self.assertRaises(RunError):
+            with image_import.source_file(str(self.source), expected=binding["sources"]["image"]["ancestors"]):
+                self.source.chmod(0o600)
+                self.source.chmod(0o644)
+
     def resolve(self):
         return image_import.resolve(self.platform, str(self.source), self.cache)
 
@@ -697,7 +893,7 @@ class ImportCopyTests(unittest.TestCase):
                 with self.assertRaises(RunError):
                     self.allocation()
         with patch("isolated_runs.recovery_system.containing", return_value={"filesystem": "nfs4"}):
-            with self.assertRaisesRegex(RunError, "local POSIX"):
+            with self.assertRaisesRegex(RunError, "fields=filesystem"):
                 self.allocation()
         self.assertEqual([], self.store.runs())
 

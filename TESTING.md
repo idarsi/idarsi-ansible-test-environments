@@ -352,6 +352,67 @@ one-way monotonic observations (including parallel stale consumers), absent/
 replaced/reset or unsafe private ledgers, failed durable publication/update,
 unchanged-label ctime-only retry and mid-read label-change refusal. Original-source
 security, SHA and DAC remain strict. No real cache ledger is initialized by tests.
+Ancestor-directory relevance regressions create/remove unrelated sibling entries
+between qualification walks and during pinned reads and bounded fixture copying.
+Two event-synchronized source qualifiers share a protected parent without sleeps.
+The four causal fixtures first failed against the prior code (three errors and
+one failure), reproducing the exact ancestry sharing/identity refusal; they pass
+with directory ctime retained only as diagnostic evidence. These are disposable
+temporary bytes, not actual source images or native cache copies.
+Counterexamples still refuse ancestor inode replacement, raw symlink rebinding,
+UID/GID/mode or access/default ACL drift, unreadable ACL evidence, filesystem
+classification changes, and source-file changes including restored mtime or
+ctime-only drift. Diagnostics expose only field names, ancestor depth and phase.
+The schema/revisions remain v3; existing copied records/cache entries and frozen
+recovery evidence are not rewritten. Fully restored ancestor chmod/ACL ABA between
+checks and privileged stable-device/inode mount aliases are outside the cooperative
+trusted-writer/namespace guarantee; leaf and copied-base ledger rules stay strict.
+
+The earlier native pair's campaign 371 captured the ancestry refusal before any
+helper Run ID; campaign 372 passed its functional lifecycle and authoritative
+cleanup. Supervisor overlap was observed, but two-VM overlap was not established.
+The exact native changed component/field and actor were not captured: the
+deterministic sibling-ctime reproduction is consistent with that failure, not
+proof of its exact native cause or any other historical failure. The subsequent
+corrected pair below does not retroactively establish that missing field/actor.
+
+### Ancestor-fixed headless pair acceptance (2026-11-28)
+
+After separately authorized retained-admission release, **one** refreshed pair
+passed through canonical headless TUI execution with the actual roles:
+
+| Campaign | Scenario/controller | Functional result |
+|---|---|---|
+| 373, PostgreSQL Patroni | `kvm-rocky9-patroni-config`, Ansible Next | Create/prepare/converge/idempotence/verify/destroy passed; supervisor and aggregate exit 0. |
+| 374, firewall | `kvm-rocky9-idempotence`, Ansible Current | Create/converge/idempotence/verify/destroy passed; no prepare phase; supervisor and aggregate exit 0. |
+
+Both creates/destroys were sealed and helper generations cleaned: guests empty,
+network null, domain/network absent at the bound endpoint, writable overlays absent,
+workers/supervisors absent and leases freed. The admission gate was empty
+(`operations: {}`, `blocked: false`), canonical inspection exited 0, and TUI shutdown
+resolved with zero pending tasks. The preceding admission release had specific
+user authorization and a separate private receipt; this fix does not automatically
+release admission. All other old orphans remained untouched.
+
+The owned **supervisors overlapped**. Simultaneous running of both test VMs was
+**not established**: 20 event-triggered observations did not capture both.
+All 13 status snapshots were complete, with no observer errors and maximum query
+latency **10.94 ms**. This qualifies the two actual role lifecycles through the
+headless execution path, not simultaneous-two-VM acceptance or a full visual GUI
+test; the existing user GUI was left alone.
+
+The producing helper was the dirty four-file ancestor-fix working tree based on
+`ced76d9d2db4a1782d114bd71be8268bfdd0bc52`, with exact producing-source hash agreement.
+The preceding tester aggregate on that same implementation ran **810 tests, no
+failures/errors and two expected opt-in skips**. TUI source was clean at `ac2d300`;
+the PostgreSQL role was clean at `f7a244e`. The firewall role was based on `b63aebd`
+with pre-existing user changes **preserved**, not a clean checkout. Producing source
+bytes, original image SHA/security, settings and prior helper manifests were
+unchanged through the pair; atime is excluded from image preservation guarantees.
+Evidence/provenance remain private. These are source-snapshot-qualified results,
+not qualification of the base commit alone or a future clean helper commit.
+This documentation-only finalization reruns no tests or native attempts.
+
 Campaign 363's original-source TUI PASS/cleanup is Fedora 44 host evidence:
 raw `copy_unchanged:false` is preserved, with `content_DAC_unchanged:true`,
 `approvednormalizationobserved:true`, `fullcontextunchanged:false`. Actor/timing

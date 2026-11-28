@@ -20,6 +20,34 @@ SHARING_POLICY = "posix-public-read-search-private-provenance-v1"
 LOCAL_POSIX = {"ext2", "ext3", "ext4", "xfs", "btrfs", "tmpfs", "overlay"}
 
 
+class SharingEvidenceError(RunError):
+    """Finite classification for ancestry diagnostics, without paths or values."""
+
+    def __init__(self, message, field):
+        super().__init__(message)
+        self.field = field
+
+
+def ancestor_changed(depth, phase, fields):
+    return RunError(
+        "Image import ancestry sharing/identity changed; phase=" + phase
+        + "; depth=" + str(depth) + "; fields=" + ",".join(fields)
+    )
+
+
+def compare_ancestors(expected, current, phase):
+    """Directory ctime records child activity, not stable security/topology."""
+    if len(expected) != len(current):
+        raise ancestor_changed(min(len(expected), len(current)), phase, ("topology",))
+    for depth, (before, after) in enumerate(zip(expected, current)):
+        fields = [name for index, name in enumerate(("device", "inode"))
+                  if before["identity"][index] != after["identity"][index]]
+        fields.extend(name for name in ("uid", "gid", "mode", "acl", "filesystem")
+                      if before[name] != after[name])
+        if fields:
+            raise ancestor_changed(depth, phase, fields)
+
+
 def no_acl(fd, *, directory=False):
     """No named restrictions/default inheritance or unqualified remote ACLs."""
     from .recovery_system import containing, mounts
@@ -27,7 +55,7 @@ def no_acl(fd, *, directory=False):
     pinned = "/proc/self/fd/" + str(fd)
     filesystem = containing(mounts(), Path(os.readlink(pinned)))["filesystem"]
     if filesystem not in LOCAL_POSIX:
-        raise RunError("Shared image import requires a supported local POSIX filesystem")
+        raise SharingEvidenceError("Shared image import requires a supported local POSIX filesystem", "filesystem")
     names = ["system.posix_acl_access"]
     if directory:
         names.append("system.posix_acl_default")
@@ -37,19 +65,27 @@ def no_acl(fd, *, directory=False):
         except OSError as error:
             if error.errno == errno.ENODATA:
                 continue
-            raise RunError("Shared image import ACL absence is unproven") from error
-        raise RunError("Shared image import refuses access/default ACLs")
+            raise SharingEvidenceError("Shared image import ACL absence is unproven", "acl") from error
+        raise SharingEvidenceError("Shared image import refuses access/default ACLs", "acl")
     return filesystem
 
 
-def directory_security(fd, *, sticky=False):
+def directory_security(fd, *, sticky=False, depth=0, phase="walk"):
     info = os.fstat(fd)
-    if (
-        info.st_uid not in (0, os.getuid()) or info.st_mode & 0o111 != 0o111
-        or (info.st_mode & 0o022 and not (sticky and info.st_uid == 0 and info.st_mode & stat.S_ISVTX))
-    ):
-        raise RunError("Image import ancestry must be protected and searchable by every permission class")
-    filesystem = no_acl(fd, directory=True)
+    fields = []
+    if info.st_uid not in (0, os.getuid()):
+        fields.append("uid")
+    if (info.st_mode & 0o111 != 0o111
+            or (info.st_mode & 0o022 and not (sticky and info.st_uid == 0 and info.st_mode & stat.S_ISVTX))):
+        fields.append("mode")
+    if fields:
+        raise ancestor_changed(depth, phase, fields)
+    try:
+        filesystem = no_acl(fd, directory=True)
+    except SharingEvidenceError as error:
+        raise ancestor_changed(depth, phase, (error.field,)) from None
+    except (RunError, OSError, ValueError, KeyError):
+        raise ancestor_changed(depth, phase, ("filesystem",)) from None
     return {"identity": [info.st_dev, info.st_ino], "uid": info.st_uid, "gid": info.st_gid,
             "mode": stat.S_IMODE(info.st_mode), "ctime": info.st_ctime_ns,
             "acl": "absent", "filesystem": filesystem}
@@ -87,8 +123,8 @@ def security(fd):
 
 
 @contextlib.contextmanager
-def source_file(raw, *, capture=None, expected=None):
-    """Validate the ORIGINAL walk before canonicalization or any source probe."""
+def source_walk(raw, *, phase="walk"):
+    """Pin every ORIGINAL raw component; never follow a directory symlink."""
     if type(raw) is not str or not raw.startswith("/") or "\0" in raw:
         raise RunError("Image import requires an absolute raw file path")
     parts = raw.split("/")
@@ -100,24 +136,46 @@ def source_file(raw, *, capture=None, expected=None):
         stack.callback(os.close, parent)
         directories = []
         for index, part in enumerate(parts[:-1]):
-            if part:
-                parent = os.open(part, flags, dir_fd=parent)
-                stack.callback(os.close, parent)
+            try:
+                if part:
+                    parent = os.open(part, flags, dir_fd=parent)
+                    stack.callback(os.close, parent)
+            except OSError:
+                raise ancestor_changed(index, phase, ("topology",)) from None
             sticky = index < len(parts) - 2
-            directories.append((parent, sticky, directory_security(parent, sticky=sticky)))
+            directories.append((parent, sticky, directory_security(
+                parent, sticky=sticky, depth=index, phase=phase,
+            )))
+        yield parent, directories
+
+
+@contextlib.contextmanager
+def source_file(raw, *, capture=None, expected=None):
+    """Stable ancestry security/topology; leaf full security stays exact."""
+    with source_walk(raw) as (parent, directories), contextlib.ExitStack() as stack:
         snapshots = [value for _, _, value in directories]
-        if expected is not None and snapshots != expected:
-            raise RunError("Image import ancestry sharing/identity changed")
+        if expected is not None:
+            compare_ancestors(expected, snapshots, "expected")
         if capture is not None:
             capture.extend(snapshots)
-        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent)
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+        fd = os.open(raw.split("/")[-1], flags, dir_fd=parent)
         stack.callback(os.close, fd)
-        security(fd)
+        leaf = security(fd)
         try:
             yield fd
         finally:
-            if [directory_security(parent, sticky=sticky) for parent, sticky, _ in directories] != snapshots:
-                raise RunError("Image import ancestry sharing/identity changed during read")
+            current = [directory_security(parent, sticky=sticky, depth=depth, phase="pinned")
+                       for depth, (parent, sticky, _) in enumerate(directories)]
+            compare_ancestors(snapshots, current, "pinned")
+            with source_walk(raw, phase="rewalk") as (again, fresh):
+                compare_ancestors(snapshots, [value for _, _, value in fresh], "rewalk")
+                check = os.open(raw.split("/")[-1], flags, dir_fd=again)
+                try:
+                    if security(fd) != leaf or security(check) != leaf:
+                        raise RunError("Image import source changed during read; fields=identity,security")
+                finally:
+                    os.close(check)
 
 
 def descriptor(fd):

@@ -1875,6 +1875,48 @@ bind sharing and label policies; v1/v2 copied-import bindings refuse rather than
 get reclassified. Existing v2 cache entries are not enrolled, mutated or removed.
 ISO and earlier in-place borrowed protocols are not renamed.
 
+Ancestor **directory** ctime is captured and schema-validated as diagnostic
+evidence, not an unchanged-security/topology condition. Creating or removing an
+unrelated sibling changes directory ctime without changing the selected image.
+Both expected-snapshot and pinned-read comparisons instead require exact
+device/inode, UID, GID, mode, ACL absence and supported local filesystem
+classification. Every raw component remains protected, pinned with
+`O_PATH|O_DIRECTORY|O_NOFOLLOW`, checked before/after reading and freshly rewalked
+without symlinks; the immediate source parent still has no sticky-directory
+exception. The final raw walk must match the pinned ancestry and leaf identity.
+Refusals report finite changed-field names, zero-based ancestor depth and phase,
+not actual paths, owner IDs or metadata values.
+
+This relevance correction keeps the existing v3 evidence schema, source/recipe
+revisions and cache keys: no migration, old-record rewrite, automatic adoption,
+new cache format or forced recopy. Ancestor ctime remains in private records;
+previously resolved generations still use only their authenticated immutable copy.
+The **source file** retains full strict identity/security, including ctime,
+UID/GID/mode/links/full label, SHA and FD/path checks. ISO rules and the copied-base
+label ledger's mid-read context/ctime rules are not relaxed.
+
+Security boundary: root/publisher writers and the mount namespace remain trusted
+and cooperative. Persistent or observed UID/GID/mode/ACL/filesystem/topology drift
+refuses. A fully restored ancestor chmod/ACL ABA between checks is **not guaranteed
+detected** once directory ctime is diagnostic; this is not proof against transient
+permission relaxation or hostile trusted writers. Privileged bind-mount aliases
+with stable device/inode are not fully attested; arbitrary mount-namespace changes
+remain outside this contract.
+
+The subsequent [ancestor-fixed headless pair](../TESTING.md#ancestor-fixed-headless-pair-acceptance-2026-11-28)
+passed both actual role lifecycles: PostgreSQL Patroni/Ansible Next (campaign 373)
+and firewall idempotence/Ansible Current (campaign 374), each with supervisor/
+aggregate exit 0 and sealed authoritative cleanup. Bound domain/network and
+writable overlays were absent, workers gone, leases freed and admission empty.
+The actual owned supervisors overlapped, but simultaneous running of both test
+VMs was **not established** by the event-triggered observations. This is headless
+execution/status evidence, not full visual GUI or simultaneous-two-VM acceptance.
+The source-qualified record identifies the dirty helper, preserved dirty firewall
+checkout and tester's 810-test aggregate (two expected opt-in skips).
+The old campaign 371 changed field/actor remains unproven despite the deterministic
+reproduction and corrected pair's success. Retained admission was released only
+under separate explicit authorization; other old orphans were not touched.
+
 Publication uses the already prepared shared-read-only cache namespace. Actual
 labels on staging directories, image and metadata are checked rather than
 inferred from pathname policy. Files become publisher-owned 0444, the published
