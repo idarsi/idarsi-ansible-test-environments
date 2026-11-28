@@ -1,5 +1,22 @@
 # Idarsi Ansible Test Environments
 
+Optional supervised failure diagnostics are **default off**:
+`scripts/test-run run --backend kvm --scenario example --failure-diagnostics ROLE`.
+The fixed `systemd-failed-v1` profile retains bounded failed-service properties
+and current-boot journal excerpts **before supervisor-owned deletion**, not
+before every scenario cleanup action. It never changes the original failure
+exit or grants cleanup authority. No role metadata, installation or privilege
+fallback is needed. **Best-effort redaction is not a secrecy guarantee; KVM
+provisioning SSH does not authenticate host keys.**
+See the [v1 capability, lifecycle, trust and artifact contract](docs/isolated-test-runs.md#optional-failure-diagnostics-v1).
+Bounded native diagnostics qualification passed on Fedora 44: a controlled
+post-readiness verify failure preserved exit 2, retained private failed-service
+evidence and completed SEALED supervisor cleanup. The original-role TUI plan/
+capability check also passed; this was not another full PostgreSQL run or GUI
+history-persistence proof. See the [acceptance and source bounds](TESTING.md#failure-diagnostics-v1-native-acceptance-2026-11-28).
+The final shared-helper commit and separate TUI consumer pin updates remain
+pending; earlier lifecycle acceptance alone does not qualify diagnostics.
+
 Experimental concurrent-run isolation is available through
 [`scripts/test-run`](docs/isolated-test-runs.md). It uses per-run networks,
 subnets and identity-checked cleanup. It is opt-in; legacy commands are

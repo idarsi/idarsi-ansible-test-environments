@@ -270,6 +270,10 @@ def run(args, store: Store) -> int:
     role = Path(args.role).resolve(strict=True)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", args.scenario):
         raise RunError("Invalid scenario name")
+    if getattr(args, "failure_diagnostics", False):
+        from . import diagnostics
+
+        diagnostics.require_capability()
     for executable in ("molecule", "ansible-playbook", "podman", "virsh", "ip"):
         if not shutil.which(executable):
             raise RunError("Required tool is missing from the approved environment: " + executable)
@@ -282,6 +286,14 @@ def run(args, store: Store) -> int:
         args.backend, config.get("platforms"), role / "molecule" / args.scenario,
         cache_mode=base_image_mode(config) if args.backend == "kvm" else None,
     )
+    diagnostic_source = None
+    if getattr(args, "failure_diagnostics", False):
+        from . import diagnostics
+
+        diagnostics.require_capability()
+        # Bound local provenance reads before allocating any resources/lease,
+        # rather than extending the pre-handler allocated-supervisor window.
+        diagnostic_source = diagnostics.source_identity(role)
     context = {"podman": podman_context(), "libvirt": "qemu:///system"}
     raw_import_paths = {}
     if args.backend == "kvm":
@@ -339,6 +351,14 @@ def run(args, store: Store) -> int:
         data["mutation_protocol"] = "sealed-v1"
         data["operations"] = []
         data["admission_protocol"] = admission.PROTOCOL
+        if getattr(args, "failure_diagnostics", False):
+            from . import diagnostics
+
+            data["failure_diagnostics"] = {
+                "profile": diagnostics.PROFILE, "profile_digest": diagnostics.DIGEST,
+                "started_at": diagnostics.now(), "state": "requested",
+                "source": diagnostic_source,
+            }
         admission.initialize(store, run_id)
         store.save(data)
         environment.update(
@@ -374,8 +394,33 @@ def run(args, store: Store) -> int:
                 if result < 0:
                     result = 128 - result
         finally:
+            diagnostic_barrier_failed = False
+            if (getattr(args, "failure_diagnostics", False) and child is not None
+                    and child.returncode is not None and child.returncode > 0 and not cancelled):
+                from .diagnostics import DiagnosticBarrierFailure, collect_before_cleanup
+
+                try:
+                    collect_before_cleanup(store, run_id, child.returncode, lambda: bool(cancelled))
+                except DiagnosticBarrierFailure:
+                    diagnostic_barrier_failed = True
+                    try:
+                        print("Diagnostics authority/session uncertain; resources and lease retained.",
+                              file=sys.stderr, flush=True)
+                    except OSError:
+                        pass
+                except Exception:
+                    # Never expose raw backend output or make evidence a cleanup
+                    # dependency. Ordinary cleanup rechecks all safety barriers.
+                    try:
+                        print("Failure diagnostics unavailable; original exit and cleanup preserved.",
+                              file=sys.stderr, flush=True)
+                    except OSError:
+                        pass  # A closed diagnostic sink cannot suppress cleanup.
+            if cancelled:
+                result = 128 + cancelled[0]
             try:
-                cleanup_locked(store, run_id)
+                if not diagnostic_barrier_failed:
+                    cleanup_locked(store, run_id)
             except (RunError, OSError, ValueError, KeyError, TypeError) as exc:
                 print("Cleanup failed; lease retained: " + str(exc), file=sys.stderr)
                 result = result or 1
@@ -410,6 +455,12 @@ def main(argv=None) -> int:
     start = commands.add_parser("run", help="Run the full Molecule test sequence")
     start.add_argument("--backend", choices=("kvm", "podman"), required=True)
     start.add_argument("--scenario", required=True)
+    start.add_argument(
+        "--failure-diagnostics", action="store_true",
+        help=("Opt in to systemd-failed-v1 before supervisor resource deletion. "
+              "Best-effort redaction; journals may contain secrets. KVM provisioning SSH "
+              "does NOT authenticate the host key. Default off; no installs or escalation."),
+    )
     start.add_argument("role", nargs="?", default=".", help="Role checkout (default: cwd)")
     commands.add_parser("list")
     for name in ("inspect", "cleanup"):
@@ -439,6 +490,9 @@ def main(argv=None) -> int:
     internal = commands.add_parser("_lifecycle", help="Internal synchronous lifecycle adapter")
     internal.add_argument("action", choices=("create", "destroy"))
     internal.add_argument("run_id")
+    diagnostic = commands.add_parser("_diagnostics", help=argparse.SUPPRESS)
+    diagnostic.add_argument("run_id")
+    diagnostic.add_argument("attempt")
     args = parser.parse_args(argv)
     os.umask(0o077)
     if args.command == "recover-destroy":
@@ -491,6 +545,16 @@ def main(argv=None) -> int:
             cleanup(store, args.run_id)
         elif args.command == "_lifecycle":
             lifecycle(store, args.action, args.run_id)
+        elif args.command == "_diagnostics":
+            from .diagnostics import worker
+
+            try:
+                worker(store, args.run_id, args.attempt)
+            except Exception:
+                # Diagnostic boundary intentionally hides all payloads and
+                # exception details; failure never changes lifecycle authority.
+                print("Failure diagnostics unavailable.", file=sys.stderr)
+                return 1
         else:
             failed = False
             for data in store.runs():

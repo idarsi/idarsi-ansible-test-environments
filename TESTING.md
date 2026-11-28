@@ -461,6 +461,84 @@ classification is bound into the plan; drift refuses qualification/settlement
 before a parent receipt or lease release. Tests never inspect or signal a live
 portal helper and do not assert that its child executable is authenticated.
 
+## Failure diagnostics v1 focused regressions
+
+With the existing approved current controller, the focused developer check is:
+
+```sh
+.venv/ansible-current/bin/python -B -m unittest discover -s tests \
+  -p 'test_isolated_failure_diagnostics.py' -v
+```
+
+It mocks all backend, guest, process/signal and collection boundaries. Private
+disposable state checks cover ordering, sealed admission, original-exit
+preservation, skip/cancel paths, durable ready multihost targets, exact Podman/KVM
+ownership and transport arguments, bounded hanging/output cases, sanitization
+before private artifact writes and unchanged cleanup delegation.
+Integration regressions additionally pin the exact capability/profile digest and
+unchanged guest collector, verify default-off/success/signal paths and early Run ID
+stdout, reject mismatched capability requests before allocation, and require live
+managed authority before admission writes/signals. An execed worker establishes
+its own recorded transport; every raw diagnostics subprocess is immediately bound,
+including secondary libvirt probes. Endpoint/supervisor changes refuse without
+ambient fallback. Unsealed creates are never sealed for diagnostics; completed
+FAILED creates without ready instances skip collection. Local session uncertainty
+retains resources, while ordinary evidence/persistence errors preserve the original
+exit and still attempt authoritative cleanup. No frozen producing-source profile
+is refreshed. The v3 import/label ledger and existing stdout bridge are unchanged.
+These mocked tests alone do not establish native/backend acceptance. No new
+environments or dependencies are installed; the tester owns broader matrices.
+See the [v1 contract](docs/isolated-test-runs.md#optional-failure-diagnostics-v1).
+
+### Failure diagnostics v1 native acceptance (2026-11-28)
+
+The tester's final aggregate ran **799 tests with no failures/errors and two
+skips** on the same helper implementation subsequently qualified at runtime.
+No aggregate or native tests were rerun for this documentation update.
+
+Two distinct checks passed:
+
+- The actual original-role TUI plan with diagnostics **on**, for clean role
+  `f7a244e` and scenario `kvm-rocky9-patroni-config`, plus capability API agreement
+  on the exact profile digest. This did **not** repeat the full original
+  PostgreSQL lifecycle.
+- A controlled disposable owned-guest run through the supported `test-run`
+  interface: create, prepare, converge and idempotence passed; verify then
+  **deliberately failed**, preserving original exit **2**. Actual failed-unit
+  properties and a nonsecret journal marker were collected with status `ok`,
+  `remote_completion: observed` and no truncation. The artifact was private and
+  bounded, and the exact TUI reader/run-binding checks passed.
+
+Supervisor cleanup was **SEALED/clean**: lease freed, domain/network/writable
+overlay absent, worker sessions zero. Existing retained state/settings, original
+source, immutable copied base and v3 label ledger were unchanged. Fixture setup,
+not the read-only collector, supplied the controlled failed service.
+
+The producing helper was the dirty `update/managed-kvm-base-cache` working tree
+based on `97002cfc3ebe0b4371028b6cecbf2ef4fc97e12d`, including the eight diagnostics
+integration files; the base commit alone is not the tested reference. Producing
+source/provenance and controlled runtime evidence remain private. Subsequent
+documentation-only provenance updates do not create a new runtime result or
+retroactively qualify a future shared-helper commit. The final shared-helper
+commit and separate TUI pin updates are still pending.
+
+Pins remain exact: profile `systemd-failed-v1`, capability
+`failure_diagnostics:v1`, policy digest
+`fc454ca79cb83a34d133023a8fcb9a829e1421a6cc23670e77cbd79facc9efe1`,
+collector SHA256
+`36eff926b313cdad7ad332de21ae8ccd639a9e0eb17fac66a1f88aeba9a94880`.
+
+Bounds: Fedora 44 host only; no other-host or native Podman acceptance, GUI-history
+persistence claim, or full original PostgreSQL repeat. The supported supervisor
+collector plus TUI reader/binding path is qualified, not an entire GUI workflow.
+Provisioning SSH host-key authentication remains **unverified**; exact recorded
+domain/address ownership is not cryptographic guest-output authentication.
+Redaction remains best effort and artifacts remain sensitive; this is neither
+universal journal access nor a full security/remote-quiescence proof.
+Restricted journals/missing tools, timeout/unknown completion and local-worker
+uncertainty retain their documented partial/unavailable or retention semantics;
+this successful controlled run is not native acceptance of every negative case.
+
 ## Existing-generation guest proof
 
 With an already activated approved controller and this checkout's helper binding:

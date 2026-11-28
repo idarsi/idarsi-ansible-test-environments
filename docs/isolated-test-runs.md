@@ -1,5 +1,168 @@
 # Shared direct and supervised test runs (experimental)
 
+## Optional failure diagnostics v1
+
+`test-run run --failure-diagnostics` explicitly selects the only supported
+profile, `systemd-failed-v1`; omission is fully backward compatible and default
+off. No arbitrary profiles/commands or role metadata are accepted. Consumers must
+require explicit risk acceptance in each immutable run preview; CLI help discloses
+the privacy and KVM SSH risks. The original-role TUI plan/capability API and
+controlled-runtime TUI reader/run binding have been qualified as described below;
+final shared-helper publication and separate TUI pin updates remain pending.
+
+Scenario-context advertises:
+
+```json
+{
+  "failure_diagnostics": ["failure_diagnostics:v1"],
+  "failure_diagnostics_profiles": {"systemd-failed-v1": "fc454ca79cb83a34d133023a8fcb9a829e1421a6cc23670e77cbd79facc9efe1"}
+}
+```
+
+The profile digest is SHA256 of Python's canonical `json.dumps(POLICY,
+sort_keys=True).encode()` in `isolated_runs/diagnostics.py`, matched by the
+consumer's identical fixed policy. The immutable preview and persisted cell/run
+context include profile/digest. Requesting collection from an old/mismatched
+helper must fail before test-worker launch; do not silently fall back. Publish
+the reviewed helper first, then record its final commit SHA in consumer pins;
+that SHA/pin update is intentionally pending review. No role-repository edits,
+new environment or dependency installation are part of this feature.
+
+### Supervisor ordering and failure semantics
+
+After an **ordinary nonzero** original Molecule exit (not success, signal death
+or operator cancellation), the supervisor:
+
+1. Preserves the original exit. For recorded managed-owned generations, validates
+   original-live-supervisor/endpoint authority and its explicit bound daemon entry
+   probe **before any admission write or worker signal**. Then closes/drains
+   mutation admission and verifies sealed mutations using existing barriers.
+2. Settles the original registered worker's entire local host session. Unknown
+   local settlement retains the existing guards/resources/lease.
+3. Snapshots durable `instances_ready`-bound owned guest IDs into the diagnostic
+   request. Supervised Molecule destroy can already have cleared the disposable
+   instance mapping: the final inventory is never the source of target identity.
+4. Starts one separately journalled/gated **read-only** diagnostic worker using
+   existing process ownership. Its authorization does **not** reopen mutation
+   admission or append a fake mutation completion seal.
+5. Settles every local diagnostic session/transport before normal cleanup,
+   preserving all existing cleanup ownership/absence checks. Cancellation starts
+   no new collector; accepted work is settled before cleanup.
+
+No ready create means no collection. Collection/persistence failure is nonfatal
+to the original failure exit and does not authorize or suppress cleanup.
+Authority failure, uncertain diagnostic-worker launch or unsettled local sessions
+are different: they retain resources/lease without attempting deletion. Ordinary
+evidence loss still attempts ordinary authoritative cleanup, which independently
+rechecks its barriers; diagnostics never manufacture completion/FAILED seals.
+Remote read-only completion is separate from local settlement: timeouts are
+partial, `remote_completion: unknown`, not remote quiescence claims. Once host
+workers are settled, existing guarded cleanup can delete already-owned guests
+without remote command exit proof. The guarantee is only **before supervisor
+resource deletion**, not before every playbook/scenario cleanup action.
+
+### Fixed collector and transport boundaries
+
+The fixed trusted guest Python helper receives only structured stdin variables.
+No `shell=True`, local shell interpolation or unit arguments embedded in remote
+shell text. The SSH remote command is a fixed string; Podman receives argv.
+Discovery is limited to four failed systemd services with unit names matching
+`[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}\.service`. Unsupported names are skipped.
+Only `Id`, `LoadState`, `ActiveState`, `SubState`, `Result`, `ExecMainCode` and
+`ExecMainStatus` are read using `systemctl show`. Journals are selected-unit,
+current-boot only, from validated run start through collection time, at most
+100 lines/service. No `systemctl status`, Environment/ExecStart, full journals,
+file tails, AVCs or PID contexts in v1.
+
+Budgets: 64 KiB/item, 1 MiB total durable report, 30 seconds total collection,
+five seconds per operation, guest `timeout --signal=TERM --kill-after=2s 5s`,
+bounded local pipes/remaining deadline. Missing Python/timeout/systemd or journal
+permissions produce unavailable/partial evidence, never installs, sudo,
+privilege escalation or a fallback transport.
+
+Rootless Podman validates the pinned local context, **full container ID** and
+ownership label; names are not a fallback. KVM validates recorded domain UUID
+and run ownership metadata, then the ready provisioning address/user/key.
+It reuses existing provisioning SSH trust only:
+`StrictHostKeyChecking=no`, `UserKnownHostsFile=/dev/null`. **This does NOT
+authenticate the host key.** Evidence is attributed to a recorded target, not
+cryptographically verified. Agent/X11 forwarding and connection sharing are
+disabled, with noninteractive connection timeouts. No new host-key binding,
+QEMU-agent route or host privilege is introduced.
+
+Each execed managed diagnostic worker establishes its **own**
+`managed_owned.transport(recorded_binding, Storage())`, including the explicit
+daemon entry probe; parent context variables do not survive exec. Immediately
+before every host diagnostics `Popen`, `managed_owned.command_binding` revalidates
+the original live authority and binds libvirt to the recorded protected endpoint.
+Secondary probes cannot fall back to an ambient connection. The worker verifies
+its accepted profile/digest, journalled session and exact durable ready/owned
+target snapshot before collection. Copied-import records are structurally
+validated without reopening the original input or advancing a copy-label ledger
+on this failure/uncertainty path; existing public copied-context resolution remains
+copy-only. No diagnostic path changes source settings, labels or guest files.
+
+Collection runs as the ready provisioning user, **not** Ansible become/root.
+Journal restrictions or missing Python/systemd/timeout produce partial/unavailable
+evidence without guest sudo, group changes, installs or escalation. An empty failed
+service list is not guest-health proof. The current-boot time window is bounded;
+wrong guest time/clock skew can yield invalid/unavailable or incomplete evidence.
+Killing host SSH does not prove remote completion; even the guest timeout wrapper
+does not prove every remote grandchild exited. Unknown remote completion of this
+fixed read-only collector alone does not prevent ordinary authoritative VM cleanup,
+but unknown local worker settlement remains a hard retention barrier.
+
+### Retained evidence is never cleanup authority
+
+Artifacts remain after guest cleanup under the private run journal:
+`RUN_UUID/diagnostics/systemd-failed-v1.json` (`0700` directories, exclusive
+no-follow `0600` file). Redaction and terminal sanitization precede all evidence
+persistence/UI use, including failure details; raw transport stderr is discarded.
+**Redaction is best effort. Journals can contain unrecognized secrets.** Opt in
+only when that risk is acceptable. Artifacts remain sensitive and private even
+after sanitization; there is no automatic upload.
+
+The bounded manifest binds helper revision/tool/collector identity, fixed profile
+digest, run UUID, role revision+dirty state, logical guest/exact backend ID,
+timestamps, original exit, item status/truncation, transport trust
+(`provisioning_ssh_unverified_host_key` or `owned_local_podman`) and remote
+completion (`observed`, `unknown`, `not_started`). Unavailable Git provenance is
+explicitly null, never invented. A concise worker-log artifact reference is not
+an instruction to open arbitrary paths. Consumers must derive the fixed private
+path, reject symlinks/traversal/nonregular/shared/oversized/malformed artifacts,
+verify request/owned-target provenance, and retain a separately sanitized report
+at the exact campaign/cell/execution token. Those TUI changes/pins are coordinated
+separately. Reports never grant cleanup authority.
+Already cleaned guest evidence is unrecoverable; this is not retrospective
+collection.
+
+Focused mocked tests and subsequent bounded native diagnostics qualification
+passed. On Fedora 44, an actual original-role TUI diagnostics-on plan/capability
+check agreed on the exact digest; it did not repeat the original PostgreSQL run.
+A separate controlled owned-guest run passed create/prepare/converge/idempotence,
+then deliberately failed verify while preserving original exit **2**. Actual
+failed-unit properties and a nonsecret journal marker were retained privately
+with status `ok`, observed remote completion and no truncation. Exact TUI
+reader/run-binding checks passed. Supervisor cleanup was SEALED/clean, the lease
+was freed, domain/network/writable overlay were absent and workers were zero.
+Existing retained state/settings, original source, immutable copied base and v3
+ledger were unchanged.
+
+This qualifies the supported supervisor collection and TUI reader/binding path,
+not GUI-history persistence, a full original PostgreSQL repeat, other hosts or
+native Podman. Provisioning SSH still has **unverified host-key authentication**;
+redaction remains best effort, not universal journal access, cryptographically
+authenticated guest output or a full security/remote-quiescence proof.
+The [source-qualified native record](../TESTING.md#failure-diagnostics-v1-native-acceptance-2026-11-28)
+separates the tested dirty helper from the pending final commit/TUI pins and
+records the tester's 799-test aggregate (two skips).
+
+Earlier lifecycle records, including copied-import campaigns 363/364, remain
+historical evidence, not diagnostics qualification by themselves. The fixed
+collector bytes and policy are unchanged from the selected donor integration.
+The collector SHA256 is
+`36eff926b313cdad7ad332de21ae8ccd639a9e0eb17fac66a1f88aeba9a94880`.
+
 ## Interrupted network-tail recovery
 
 Use the **original canonical helper and original activated controller**, never
