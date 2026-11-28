@@ -317,6 +317,43 @@ capability. Runtime checks actual labels, exact publisher UID and read-only
 modes; it never repairs them or disables SELinux. Only the managed backing
 source disables automatic DAC/SELinux relabeling; overlays remain dynamic.
 This changes managed execution only; ordinary legacy launcher behavior remains.
+For new **supervised** explicit `image_path` imports, the separate
+[local-image owned-overlay profile](isolated-test-runs.md#prospective-supervised-local-image-imports)
+qualifies and copies the original standalone image into an already prepared
+publisher-owned immutable cache before allocation. It does not switch OS/source
+to an ISO, fabricate ISO-build provenance or repair the original image's metadata.
+Original canonical role configuration remains unchanged; execution uses the
+verified copy with backing-only DAC/SELinux relabel exclusions. Root, publisher
+or the explicit local NSS `qemu` account may own the read-only input, but only the
+publisher-owned sealed copy is runtime backing authority. Source reads may update
+atime. Direct image imports are unchanged; existing retained imports do not acquire
+new authority. Earlier ISO/cache acceptance alone does not qualify this
+copied-import family; see the bounded campaigns 363/364 evidence below.
+This automatic copy is shared, not confidential: inputs must already permit
+every POSIX class to read, and all ancestors must permit every class to search.
+Private/group-restricted inputs and access/default ACLs refuse before allocation.
+Search-only namespaces are permitted, but source names/paths/security details are
+kept out of world-readable cache provenance. See the contract for local-filesystem
+limits and the versioned sharing qualification; there is no permission repair.
+Copied-cache v3 has a private publisher-owned monotonic label ledger. Only the
+published copied `base.qcow2` can undergo the narrowly verified one-way
+`unconfined_u` to `system_u` normalization under enforcing targeted policy and
+exact fresh default path context. Full contexts remain stable within each read;
+original source and other object policies are unchanged. Campaign 363's Fedora
+44 original-source TUI PASS/cleanup did observe normalization, not a zero-label-
+change copy (`copy_unchanged:false` stays raw). It does not validate v3 ledger code
+or claim Rocky 10/Fedora 43 runtime acceptance.
+Subsequent campaign **364** passed the actual original PostgreSQL TUI path using
+v3, with current-only diagnostics off: create/prepare/converge/idempotence (`changed=0`)/verify/
+destroy and SEALED supervisor cleanup. Lease release, absent domain/network/
+writable overlay, zero workers and clear admission were independently checked.
+Content/DAC remained unchanged, but full SELinux context changed through approved
+one-way normalization; the same epoch ledger advanced during runtime before the
+final observer, not during postruntime verification. Original source-file facts
+and settings were unchanged, excluding atime; no all-ancestor ctime claim follows.
+See the [source-snapshot-qualified record](../TESTING.md#original-image-tui-v3-acceptance-2026-11-28):
+this is Fedora 44 evidence, not separate native power-RPC, RHEL/Rocky 10/Fedora 43
+acceptance or a release pin.
 Native PostgreSQL and concurrent-run verification remains tester-owned. The
 [2026-11-27 bounded acceptance](../TESTING.md#bounded-managed-cache-acceptance-2026-11-27)
 records earlier cold/PostgreSQL functional phases with their cleanup limitation,
@@ -324,4 +361,6 @@ then successful two-consumer warm isolation, peer survival, enforcing-SELinux
 policy and sealed final cleanup. The final pair used marker-writing fixtures,
 not a repeated full PostgreSQL or cold-build suite. Evidence is tied to preserved
 dirty sources rather than a pinned release; the known production admission-read
-race and older retained resources remain unresolved.
+race remains open. One specifically authorized retained run was separately settled
+with the supported operator receipt and preserved original operations; all other
+old orphans remain untouched.

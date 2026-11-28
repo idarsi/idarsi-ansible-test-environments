@@ -11,7 +11,7 @@ import sys
 import uuid
 
 from .backends import Backend, REPO, base_image_mode, validate_platforms
-from . import admission
+from . import admission, managed_owned
 from . import guest_control
 from .cli import lifecycle, parse_configuration
 from .discovery import discover, podman_context
@@ -70,10 +70,6 @@ def resolved(args: argparse.Namespace, store: Store, *, existing_config=None, _e
         raise RunError("Invalid scenario name")
     config = existing_config if existing_config is not None else parse_configuration(
         role, args.scenario, dict(os.environ), direct=True,
-    )
-    config["platforms"] = validate_platforms(
-        args.backend, config.get("platforms"), role / "molecule" / args.scenario,
-        cache_mode=base_image_mode(config) if args.backend == "kvm" else None,
     )
     backends = [
         config.get(section, {}).get("env", {}).get("IDARSI_MOLECULE_BACKEND")
@@ -168,6 +164,17 @@ def resolved(args: argparse.Namespace, store: Store, *, existing_config=None, _e
         ):
             raise RunError("Supervised binding mismatch: session")
         result.update(mode="supervised", generation=data["id"])
+    if markers and data.get(managed_owned.KEY, {}).get("protocol") == managed_owned.COPY_PROTOCOL:
+        from .storage import Storage
+
+        config = managed_owned.existing_copy_configuration(
+            data, config, role / "molecule" / args.scenario, Storage(),
+        )
+    else:
+        config["platforms"] = validate_platforms(
+            args.backend, config.get("platforms"), role / "molecule" / args.scenario,
+            cache_mode=base_image_mode(config) if args.backend == "kvm" else None,
+        )
     return result, config
 
 

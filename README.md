@@ -69,6 +69,22 @@ use the prospective [cooperative owned-resource contract](docs/isolated-test-run
 ordinary libvirt authorization, the protected local compatibility socket,
 original live supervision and private non-exported owned resources. No sudo
 witness or new sudoers grant is required for that execution path.
+New supervised qualified local `image_path` imports use a
+[distinct copied-import profile](docs/isolated-test-runs.md#prospective-supervised-local-image-imports):
+the selected standalone image is copied byte-for-byte into the prepared immutable
+cache before allocation. The original image, role input and selected OS are unchanged;
+only the verified copy becomes the runtime backing. This is not ISO-build provenance.
+Automatic shared copying requires already-readable input and searchable ancestors
+for every POSIX permission class, with no access/default ACLs. Private images refuse;
+original paths/security provenance remain private, not in shared cache metadata.
+Copied-cache v3 permits only an enforcing-targeted, fresh-path-policy-verified
+one-way SELinux user normalization on the published copied base. A private
+monotonic epoch ledger prevents reversal; old entries are not silently enrolled.
+The actual original PostgreSQL TUI path passed bounded v3 campaign 364, including
+SEALED cleanup, on the Fedora 44 controller. See the
+[source-qualified acceptance and limits](TESTING.md#original-image-tui-v3-acceptance-2026-11-28);
+approved label normalization is distinguished from unchanged copy content/DAC.
+Ordinary direct image imports retain their existing lifecycle.
 The separate [optional historical namespace witness](docs/namespace-witness.md)
 is not a cache prerequisite or general orphan-recovery authority.
 

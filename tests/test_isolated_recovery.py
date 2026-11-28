@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from fixture_umask import preserve_umask
 from unittest.mock import patch
 import uuid
 
@@ -388,6 +389,7 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(Store.open_existing(self.store.root).load(self.run_id), self.data)
             sync.assert_not_called()
 
+    @preserve_umask
     def test_cli_exact_exclusive_modes_and_bounded_errors(self):
         for flags in ([], ["--apply", "--dry-run"], ["--force"]):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

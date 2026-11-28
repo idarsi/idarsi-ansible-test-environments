@@ -319,6 +319,148 @@ settled pending refusals.
 python -B -m unittest discover -s tests -p 'test_isolated_private_pending.py' -v
 ```
 
+## Prospective original-image import regressions
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_image_import.py' -v
+```
+
+Copied-import tests use temporary bytes and mocked QEMU/libvirt/SELinux boundaries,
+never actual selected images. They cover the original normalized `image_path`
+shape, distinct persisted copied capability and unchanged role input; explicit
+NSS QEMU ownership as input only; raw alias/ancestor/owner/link/label/format/
+encryption refusal before allocation; inherited read-only descriptor probing;
+strict bounded copy, mutation/replacement/short/growth/corruption refusal;
+independent destination and hit digest checks; single-publication two-consumer
+locking and verified no-replace winners; source callback consistency; source,
+staging/image/metadata label and fsync errors; immutable publisher modes; backing
+only XML security; no original dependency after resolution; fresh source/new-key
+selection in a later generation; no run cleanup/shared-base GC. The developer
+must not copy actual source images or run native TUI/VM acceptance.
+Public context resolution, lifecycle create and guest-start fixtures also delete
+and rebind the original after resolution without bypassing the platform parser.
+Only authenticated existing copied generations qualify: admission/live-scope,
+whole effective-config and cache-provenance failures refuse, while new allocation
+and unauthenticated/direct resolution still require the actual original input.
+Sharing-policy regressions reject 0600, group-only and group-denied readable files,
+private/non-searchable ancestors, access/default ACLs, unreadable ACL evidence,
+unsupported remote filesystems, and permission revocation before publication or
+warm lookup. Search-only namespaces qualify without publishing input paths or
+private source provenance; v1/v2 copied-import records cannot be reclassified as v3.
+The v3 copied-cache epoch additionally tests strict full SELinux contexts,
+one-way monotonic observations (including parallel stale consumers), absent/
+replaced/reset or unsafe private ledgers, failed durable publication/update,
+unchanged-label ctime-only retry and mid-read label-change refusal. Original-source
+security, SHA and DAC remain strict. No real cache ledger is initialized by tests.
+Campaign 363's original-source TUI PASS/cleanup is Fedora 44 host evidence:
+raw `copy_unchanged:false` is preserved, with `content_DAC_unchanged:true`,
+`approvednormalizationobserved:true`, `fullcontextunchanged:false`. Actor/timing
+of normalization and complete ancestor metadata stability are not proven.
+The subsequent [campaign 364 v3 acceptance](#original-image-tui-v3-acceptance-2026-11-28)
+qualifies the actual original-image TUI path; campaign 363 remains historical v2
+evidence, not v3 ledger qualification.
+
+The following fixtures preserve the earlier **borrowed** import protocol contract,
+not the new CLI copied-import publication route:
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_image_import_owned.py' -v
+```
+
+These fixtures keep the original normalized `image_path` platform shape with
+no `_base_binding`. They cover creation-time import capability, source refusal
+before allocation, fresh source checks before publication/start, no old-journal
+adoption, unchanged direct normalization, private pending relevance with stale
+historical device claims, and fixed transport/dead-supervisor refusal. All
+qemu/libvirt boundaries are mocked; no native guest, retained state or dependency
+is changed. Native replay must use the actual original role/TUI image scenario,
+not the earlier ISO-derived cache fixtures. The recorded 2026-11-27 cache-pair
+pass does not qualify this subsequently extended import family.
+
+The import regression also rejects group-writable intermediate ancestry for
+both head and backing sources before allocation and during revalidation.
+Raw-edge fixtures cover original head aliases despite normalization, absolute/
+relative backing aliases initially resolving to trusted files, unsafe mid-chain
+aliases, protected multi-head chains, raw-edge spelling changes with unchanged
+canonical targets, missing raw evidence, cycles and inconsistent header identity.
+All header probes are mocked; there is no native image or source substitution.
+
+## Original-image TUI v3 acceptance (2026-11-28)
+
+Tester campaign **364** passed the actual original PostgreSQL TUI `image_path`
+scenario on the Fedora 44 controller, with current-only diagnostics **off**.
+The selected source, OS, role settings and original TUI path were not substituted
+with disposable ISO fixtures. Create, prepare, converge, idempotence (`changed=0`),
+verify and destroy passed. Supervisor cleanup was **SEALED**, the allocator lease
+was freed, domain/network/writable overlay were absent, worker sessions were zero,
+and TUI admission was clear.
+
+The tester's preceding aggregate on the **same implementation** ran 765 tests
+with no failures/errors and two skips. No aggregate or runtime tests were rerun
+for this documentation update. This is source-snapshot-qualified acceptance:
+the helper was the pending `update/managed-kvm-base-cache` working tree based on
+`27ba25d52dc7a6a851cedf5f6ae218620d9cf79d`, not that base commit alone or a release
+pin. Full producing-source bytes/maps were preserved privately. The role remained
+clean at `f7a244e`; a future commit must not be retroactively labelled the producing
+reference. The private independent final-checks document has SHA256
+`fd482fb68fc3f3bcaefc8cdd54c468c13a234d24d9fb3bd3c502a6bbf29e086d`.
+
+Copy facts are reported separately: `content_DAC_unchanged:true`,
+`approvednormalizationobserved:true`, `fullcontextunchanged:false`. The same v3
+epoch's ledger advanced during runtime, **before** the final observer; postruntime
+verification did not advance it further. The one-way `unconfined_u` to `system_u`
+normalization was observed, not a zero-context-change copy. Its actor/exact timing
+is unproven. Original source-file SHA, identity, DAC, full context, mtime and ctime
+checks were unchanged; atime is excluded. This does not claim every ancestor ctime
+was unchanged. Source facts/settings and unrelated retained runs were unchanged.
+
+The earlier, specifically authorized retained run was separately **SETTLED**
+through the supported operator acknowledgement/receipt, not manual database edits.
+Its receipt and literal original operations remain preserved; the original
+incomplete operation is not relabelled complete or PASS. All other old orphan
+runs remain untouched. The separately known production admission-read boundary
+remains open and was not introduced by this change. A namespace witness remains
+optional, not a default runtime prerequisite; no `NOPASSWD` grant is required.
+
+Bounds: no separate native power-RPC qualification, RHEL platform claim, Rocky 10
+or Fedora 43 acceptance, or release pin follows from this run. Campaign 363's full
+lifecycle PASS and raw v2 `copy_unchanged:false` retain their historical qualified
+meaning. Earlier ISO/cache evidence alone did not qualify the original TUI path;
+campaign 364 now does, within the bounds above.
+
+## One-run current-object settlement regressions
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_operator_tail.py' -v
+```
+
+These use disposable temporary file/journal fixtures and mocked proc/libvirt/
+worker boundaries, not the retained run. Coverage includes exact snapshot and
+target binding, replacement/hardlink/source-chain refusal, closed admission,
+structural stale/disjoint versus overlapping/malformed claims, leaderless
+sessions/PID reuse/proc visibility, changed endpoint/namespace/storage/daemon,
+domain/reference/network XML refusal, durable intent-before-gate, unlink/fsync/
+RPC uncertainty, receipt-before-lease ordering, unchanged original operations
+and unrelated journals. They are not native plan/apply acceptance. The tester
+owns reviewed native qualification and application under the documented
+cooperative/native-host assumptions; no developer resource operations are used.
+The specifically authorized native settlement has since completed with its
+separate supported receipt; see the [bounded acceptance record](#original-image-tui-v3-acceptance-2026-11-28).
+Review regressions additionally forbid implicit pool/volume resolver queries,
+check recorded PID reuse independently of UID filtering, detect embedded target
+arguments/qemu-storage clients, and invalidate plans on transitive comparison
+module changes before any mutation intent.
+Private authorization fixtures are synthetic, digest-pinned and kept in
+temporary private state. Modified, malformed, duplicate-key, unsafe-path and
+non-private profiles refuse; plan consent cannot approve another target.
+Synthetic portal-helper fixtures cover stable pre-run child/parent provenance
+and equal birth ticks, protected readable parent-executable checks, unconditional
+worker relationships despite root credentials, target/client/unknown-credential
+refusals, changed birth/parent/UID/proc identity and unreadable evidence. The
+classification is bound into the plan; drift refuses qualification/settlement
+before a parent receipt or lease release. Tests never inspect or signal a live
+portal helper and do not assert that its child executable is authenticated.
+
 ## Existing-generation guest proof
 
 With an already activated approved controller and this checkout's helper binding:

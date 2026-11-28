@@ -5,6 +5,7 @@ import io
 import ipaddress
 import json
 import unittest
+from fixture_umask import preserve_umask
 from unittest.mock import patch
 
 import test_isolated_recovery as fixtures
@@ -143,6 +144,7 @@ class IptablesRecoveryTests(unittest.TestCase):
                 self.assertIn(["iptables-save"], calls)
                 self.assertIn(["ip6tables-save"], calls)
 
+    @preserve_umask
     def test_malformed_output_cli_is_bounded_and_private_output_not_echoed(self):
         fixture = self.fixture
         calls = []

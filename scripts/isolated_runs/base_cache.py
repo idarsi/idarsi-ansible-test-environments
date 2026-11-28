@@ -1,4 +1,4 @@
-"""Single-writer, immutable managed ISO bases; never adopt legacy mutable images.
+"""Single-writer immutable bases with distinct ISO and copied-import recipes.
 
 The prepared storage and this namespace must be trusted against other UIDs.
 The owning UID is deliberately not a hostile-writer security boundary.
@@ -101,7 +101,7 @@ def content_fingerprint(path):
     return result
 
 
-def published_fingerprint(path, expected):
+def published_fingerprint(path, expected, *, copied=False):
     """Bounded ctime-only retry for an already published immutable base ONLY.
 
     Discard the interrupted read; accept only a fresh fully stable read matching
@@ -109,6 +109,10 @@ def published_fingerprint(path, expected):
     their original strict behavior. No I/O, mtime, inode or byte-mismatch retry.
     """
     def security(fd):
+        if copied:
+            from .copied_label import snapshot
+
+            return snapshot(fd)
         info = os.fstat(fd)
         if info.st_uid != os.getuid() or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o444:
             raise CacheValidationFailure("Unsafe published base file")
@@ -172,10 +176,20 @@ def bind(platform):
 
 
 def verify_sources(binding):
+    if is_image_import(binding):
+        from .image_import import verify_sources as verify_import
+
+        return verify_import(binding)
     if binding["recipe"].get("source_identity_protocol") != SOURCE_IDENTITY_PROTOCOL:
         raise SourceValidationFailure("Incompatible managed source identity; start a new managed generation")
     if any(content_fingerprint(value["path"]) != value for value in binding["sources"].values()):
         raise SourceValidationFailure("Bound ISO/kickstart changed; start a new managed generation")
+
+
+def is_image_import(binding):
+    return binding.get("recipe", {}).get("source_identity_protocol") in (
+        "managed-image-import-source-v1", "managed-image-import-source-v2", "managed-image-import-source-v3",
+    )
 
 
 def standalone(path):
@@ -249,8 +263,14 @@ class BaseCache:
             finally:
                 os.close(fd)
 
-    def lookup(self, binding):
+    def lookup(self, binding, *, advance_label=True):
+        if is_image_import(binding):
+            from .image_import import no_acl, validate
+
+            validate(binding)
         with self.directory() as directory:
+            if is_image_import(binding):
+                no_acl(directory, directory=True)
             try:
                 fd = os.open(binding["key"], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
             except FileNotFoundError:
@@ -258,6 +278,9 @@ class BaseCache:
             try:
                 path = self.root / binding["key"]
                 self._verify_published_security(fd, path)
+                if is_image_import(binding):
+                    self._verify_import_sharing(fd, path)
+                    self._verify_import_intent(path, binding)
                 with source_file(path / "provenance.json") as metadata_fd:
                     before = identity(os.fstat(metadata_fd))
                     with os.fdopen(os.dup(metadata_fd)) as stream:
@@ -266,15 +289,65 @@ class BaseCache:
                         raise RunError("Published base provenance changed while reading")
                 if provenance.get("protocol") != PROTOCOL:
                     raise CacheValidationFailure("Incompatible managed base provenance protocol; deliberate maintenance required")
-                if provenance["recipe"] != binding["recipe"] or provenance["key"] != binding["key"]:
+                if is_image_import(binding):
+                    from .image_import import public_binding
+
+                    expected_recipe = public_binding(binding)["recipe"]
+                    if set(provenance) != {"key", "recipe", "image", "protocol", "import_input", "producer", "label_epoch"}:
+                        raise CacheValidationFailure("Unsafe copied-import public provenance schema")
+                    if provenance["producer"] is not None or provenance["import_input"] != {
+                        "sharing_policy": expected_recipe["sharing_policy"],
+                        "sha256": binding["recipe"]["sha256"], "size": binding["recipe"]["size"],
+                    }:
+                        raise CacheValidationFailure("Unsafe copied-import input provenance")
+                else:
+                    expected_recipe = binding["recipe"]
+                if provenance["recipe"] != expected_recipe or provenance["key"] != binding["key"]:
                     raise CacheValidationFailure("Published base provenance mismatch")
+                if is_image_import(binding) and (
+                    provenance["image"]["sha256"] != binding["recipe"]["sha256"]
+                    or provenance["image"]["identity"][2] != binding["recipe"]["size"]
+                ):
+                    raise CacheValidationFailure("Published image import differs from selected source bytes")
                 image = path / "base.qcow2"
-                published_fingerprint(image, provenance["image"])
-                standalone(image)
-                self._verify_published_security(fd, path)
+                with contextlib.ExitStack() as phase:
+                    if is_image_import(binding):
+                        from .copied_label import observation
+
+                        phase.enter_context(observation(self, binding, provenance, advance=advance_label))
+                    published_fingerprint(image, provenance["image"], copied=is_image_import(binding))
+                    standalone(image)
+                    self._verify_published_security(fd, path)
+                    if is_image_import(binding):
+                        self._verify_import_sharing(fd, path)
+                        self._verify_import_intent(path, binding)
                 return image
             finally:
                 os.close(fd)
+
+    @staticmethod
+    def _verify_import_sharing(directory, path):
+        from .image_import import no_acl
+
+        no_acl(directory, directory=True)
+        for name in ("base.qcow2", "provenance.json"):
+            with source_file(path / name) as source:
+                no_acl(source)
+
+    @staticmethod
+    def _verify_import_intent(path, binding):
+        from .image_import import no_acl, public_binding
+
+        with source_file(path / "intent.json") as source:
+            info = os.fstat(source)
+            if info.st_uid != os.getuid() or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o444:
+                raise CacheValidationFailure("Unsafe published image import intent")
+            require_label(source)
+            no_acl(source)
+            with os.fdopen(os.dup(source)) as stream:
+                text = stream.read(65537)
+            if len(text) > 65536 or json.loads(text) != public_binding(binding):
+                raise CacheValidationFailure("Unsafe copied-import public intent schema")
 
     @staticmethod
     def _verify_published_security(fd, path):
@@ -299,30 +372,63 @@ class BaseCache:
         no-replace rename. Failure never unlinks an entry, including a winner.
         Interrupted staging is retained for inspection, not speculatively adopted.
         """
-        (source_check or verify_sources)(binding)
+        check = source_check or verify_sources
+        check(binding)
+        if is_image_import(binding) and producer is not None:
+            raise RunError("Copied-import shared provenance must not contain producer details")
+        if is_image_import(binding):
+            winner = self.lookup(binding)
+            if winner is not None:
+                check(binding)
+                return winner
         with self.directory() as directory:
+            if is_image_import(binding):
+                from .image_import import no_acl
+
+                no_acl(directory, directory=True)
             name = ".staging-" + uuid.uuid4().hex
             os.mkdir(name, 0o700, dir_fd=directory)
             stage = self.root / name
-            self._write(stage / "intent.json", {
-                "key": binding["key"], "recipe": binding["recipe"], "sources": binding["sources"],
-            })
+            if is_image_import(binding):
+                from .image_import import public_binding
+
+                publication = public_binding(binding)
+                self._write(stage / "intent.json", publication)
+            else:
+                publication = binding
+                self._write(stage / "intent.json", {
+                    "key": binding["key"], "recipe": binding["recipe"], "sources": binding["sources"],
+                })
             stage_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
             try:
                 stage_info = os.fstat(stage_fd)
                 if stage_info.st_uid != os.getuid() or stat.S_IMODE(stage_info.st_mode) != 0o700:
                     raise RunError("Unsafe newly created cache staging directory")
                 require_label(stage_fd)
+                if is_image_import(binding):
+                    no_acl(stage_fd, directory=True)
                 os.fsync(stage_fd)
                 os.fsync(directory)
-                before = fingerprint(source)
-                with source_file(source) as source_fd:
+                imported = is_image_import(binding)
+                if imported:
+                    from .image_import import copy_bound, validate
+
+                    before = validate(binding)
+                    if str(source) != before["path"]:
+                        raise RunError("Image import publication source differs from binding")
+                else:
+                    before = fingerprint(source)
+                with contextlib.ExitStack() as copy_stack:
+                    source_fd = None if imported else copy_stack.enter_context(source_file(source))
                     target = os.open("base.qcow2", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=stage_fd)
                     try:
-                        while block := os.read(source_fd, 1024 * 1024):
-                            view = memoryview(block)
-                            while view:
-                                view = view[os.write(target, view):]
+                        if imported:
+                            copy_bound(binding, target)
+                        else:
+                            while block := os.read(source_fd, 1024 * 1024):
+                                view = memoryview(block)
+                                while view:
+                                    view = view[os.write(target, view):]
                         os.fsync(target)
                         info = os.fstat(target)
                         if (
@@ -331,25 +437,61 @@ class BaseCache:
                         ):
                             raise RunError("Unsafe newly created cache image")
                         require_label(target)
+                        if imported:
+                            no_acl(target)
                         os.fchmod(target, 0o444)
                         os.fsync(target)
                     finally:
                         os.close(target)
-                if before != fingerprint(source):
+                if not imported and before != fingerprint(source):
                     raise RunError("Sealed builder disk changed during publication")
                 standalone(stage / "base.qcow2")
                 with source_file(stage / "base.qcow2") as sealed_fd:
                     require_label(sealed_fd)
                     os.fsync(sealed_fd)
-                image = content_fingerprint(stage / "base.qcow2")
+                if imported:
+                    from .image_import import destination_fingerprint
+
+                    image = destination_fingerprint(stage / "base.qcow2", binding["recipe"]["size"])
+                else:
+                    image = content_fingerprint(stage / "base.qcow2")
+                if imported and (
+                    image["sha256"] != binding["recipe"]["sha256"]
+                    or image["identity"][2] != binding["recipe"]["size"]
+                ):
+                    raise RunError("Image import destination bytes differ from bound source")
                 # Rename changes the path, not the inode/content identity.
                 image["path"] = str(self.root / binding["key"] / "base.qcow2")
-                self._write(stage / "provenance.json", {
-                    **binding, "image": image, "protocol": PROTOCOL,
-                    "sealed_source": before, "producer": producer,
-                }, mode=0o444)
-                verify_sources(binding)
+                provenance = {
+                    **publication, "image": image, "protocol": PROTOCOL,
+                    ("import_input" if imported else "sealed_source"): (
+                        {"sharing_policy": publication["recipe"]["sharing_policy"],
+                         "sha256": binding["recipe"]["sha256"], "size": binding["recipe"]["size"]}
+                        if imported else before
+                    ), "producer": producer,
+                }
+                if imported:
+                    from .copied_label import enroll, initialize
+
+                    check(binding)
+                    epoch, initial = enroll(self, binding, image, stage / "base.qcow2")
+                    provenance["label_epoch"] = epoch
+                    initialize(self, binding, epoch, initial, provenance)
+                self._write(stage / "provenance.json", provenance, mode=0o444)
+                check(binding)
+                if imported:
+                    with source_file(stage / "intent.json") as intent:
+                        info = os.fstat(intent)
+                        if info.st_uid != os.getuid() or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600:
+                            raise RunError("Unsafe image import intent")
+                        require_label(intent)
+                        os.fchmod(intent, 0o444)
+                        os.fsync(intent)
                 os.fchmod(stage_fd, 0o555)
+                self._verify_published_security(stage_fd, stage)
+                if imported:
+                    self._verify_import_sharing(stage_fd, stage)
+                    self._verify_import_intent(stage, binding)
                 os.fsync(stage_fd)
                 libc = ctypes.CDLL(None, use_errno=True)
                 rename = libc.renameat2
@@ -364,9 +506,9 @@ class BaseCache:
                 os.close(stage_fd)
         return self.lookup(binding)
 
-    def verify_bound_image(self, binding, image):
+    def verify_bound_image(self, binding, image, *, advance_label=True):
         """Verify the exact canonical image, including DAC and actual SELinux label."""
-        actual = self.lookup(binding)
+        actual = self.lookup(binding, advance_label=advance_label)
         if actual is None or str(actual) != str(image):
             raise RunError("Managed backing differs from the verified published base")
         return actual

@@ -6,9 +6,11 @@ Neither socket identity nor self namespace continuity attests a physical host.
 """
 
 import contextlib
+import copy
 from contextvars import ContextVar
 import functools
 import ipaddress
+import json
 import os
 from pathlib import Path
 import re
@@ -21,6 +23,10 @@ from . import processes
 from .state import RunError
 
 PROTOCOL = "managed-cache-owned-v1"
+# Keep the recorded cache protocol/key unchanged. Imports are a distinct new
+# creation-time family, not cached/immutable-base provenance or old-run adoption.
+IMPORT_PROTOCOL = "supervised-local-image-owned-v1"
+COPY_PROTOCOL = "supervised-image-import-owned-v3"
 KEY = "managed_cache_owned"
 SOCKET = Path("/run/libvirt/libvirt-sock")
 URI = "qemu+unix:///system?socket=/run/libvirt/libvirt-sock&mode=legacy"
@@ -130,10 +136,17 @@ def capability_uuid(root):
 
 
 def validate(binding, storage):
+    fields = {"protocol", "endpoint", "view", "supervisor", "daemon_host_uuid"}
+    if isinstance(binding, dict) and binding.get("protocol") in (IMPORT_PROTOCOL, COPY_PROTOCOL):
+        fields.add("imports")
+        if binding["protocol"] == IMPORT_PROTOCOL:
+            validate_import_records(binding.get("imports"))
+        else:
+            validate_copy_records(binding.get("imports"), storage)
     if (
         type(binding) is not dict
-        or set(binding) != {"protocol", "endpoint", "view", "supervisor", "daemon_host_uuid"}
-        or binding["protocol"] != PROTOCOL
+        or set(binding) != fields
+        or binding["protocol"] not in (PROTOCOL, IMPORT_PROTOCOL, COPY_PROTOCOL)
         or binding["endpoint"] != socket_binding()
         or binding["view"] != self_view(storage)
     ):
@@ -159,6 +172,348 @@ def validate(binding, storage):
         raise RunError("Managed capability is limited to the original live execution")
     finally:
         os.close(fd)
+
+
+def import_header(path):
+    """Read one header without following its backing images."""
+    from .discovery import command
+
+    return json.loads(command(["qemu-img", "info", "--output=json", str(path)]))
+
+
+def import_image_chain(path, validate_path):
+    """Probe one protected header at a time; never resolve away a raw edge."""
+    members, edges, seen = [], [], set()
+    parent, raw = None, str(path)
+    for _ in range(64):
+        try:
+            info, actual = validate_path(raw, parent)
+        except OSError as exc:
+            raise RunError("Untrusted raw local import edge traversal") from exc
+        identity = (info.st_dev, info.st_ino)
+        if identity in seen:
+            raise RunError("Cyclic local import chain")
+        seen.add(identity)
+        # Without --backing-chain, info reads this header without opening its
+        # backing images. Validate the original backing-filename before the
+        # next query, and again before any consumer source use.
+        entry = import_header(actual)
+        if (
+            type(entry) is not dict or entry.get("filename") != str(actual)
+            or entry.get("format") not in ("qcow2", "raw")
+        ):
+            raise RunError("Unsupported local import header or head identity")
+        specific = entry.get("format-specific", {})
+        if (
+            type(specific) is not dict or type(specific.get("data", {})) is not dict
+            or specific.get("data", {}).get("data-file")
+        ):
+            raise RunError("Unsupported local import external data")
+        members.append({"path": str(actual), "format": entry["format"],
+                        "device": info.st_dev, "inode": info.st_ino})
+        edges.append({"parent": str(parent) if parent is not None else None,
+                      "raw": raw, "path": str(actual)})
+        backing = entry.get("backing-filename")
+        if not backing:
+            if entry.get("full-backing-filename"):
+                raise RunError("Local import lacks original raw backing edge")
+            return {
+                "version": 1, "complete": True, "provenance": "qemu-img-before-start",
+                "members": members,
+            }, {"protocol": "protected-local-raw-edges-v1", "members": edges}
+        if entry["format"] != "qcow2":
+            raise RunError("Raw image has unexpected backing edge")
+        parent, raw = actual, backing
+    raise RunError("Local import chain is too deep")
+
+
+def import_snapshot(path, storage, *, raw_path=None):
+    """Current trusted local file-chain identity, not immutable content proof."""
+    def source_parent(raw, parent=None):
+        """Import policy is stricter than generic legacy storage traversal."""
+        if type(raw) is not str or not raw or "\0" in raw or (not raw.startswith("/") and ":" in raw):
+            raise RunError("Unsupported raw local import edge")
+        if not raw.startswith("/"):
+            if parent is None:
+                raise RunError("Local import head must be absolute")
+            raw = str(parent.parent) + "/" + raw
+        components = raw.split("/")
+        if components[-1] in ("", ".", ".."):
+            raise RunError("Local import edge has no file name")
+        flags = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+        with contextlib.ExitStack() as stack:
+            fd = os.open("/", flags)
+            stack.callback(os.close, fd)
+            directories = components[:-1]
+            for index, component in enumerate(directories):
+                if component:
+                    fd = os.open(component, flags, dir_fd=fd)
+                    stack.callback(os.close, fd)
+                info = os.fstat(fd)
+                # A root sticky intermediate (e.g. /tmp) protects the next
+                # root/publisher-owned directory from other UID replacement.
+                # The immediate source parent may never be shared/writable.
+                sticky = (
+                    info.st_uid == 0 and info.st_mode & stat.S_ISVTX
+                    and index < len(directories) - 1
+                )
+                if info.st_uid not in (0, os.getuid()) or (info.st_mode & 0o022 and not sticky):
+                    raise RunError("Local import source ancestry must not be writable by others")
+            info = os.stat(components[-1], dir_fd=fd, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid not in (0, os.getuid()) or info.st_mode & 0o022:
+                raise RunError("Local import source must be a trusted non-symlink regular file")
+            # Resolve only AFTER checking the original walk, including every
+            # component preceding '..'. Never let canonicalization erase aliases.
+            return info, Path(raw).resolve(strict=True)
+
+    def snapshot():
+        chain, edges = import_image_chain(raw_path if raw_path is not None else path, source_parent)
+        if chain["members"][0]["path"] != str(path):
+            raise RunError("Local import raw head differs from normalized source")
+        if chain["members"][0]["format"] != "qcow2":
+            raise RunError("Local image import requires a qcow2 head")
+        metadata = []
+        for member in chain["members"]:
+            source = Path(member["path"])
+            if (
+                source.parent == storage.root and re.fullmatch(r"itr-[a-f0-9]{32}\.qcow2", source.name)
+            ) or source.is_relative_to(storage.root / "managed-base-cache"):
+                raise RunError("Local import cannot export private overlays or bypass managed-cache provenance")
+            info, _ = source_parent(str(source))
+            if (
+                not stat.S_ISREG(info.st_mode) or info.st_uid not in (0, os.getuid())
+                or info.st_mode & 0o022
+                or [info.st_dev, info.st_ino] != [member["device"], member["inode"]]
+            ):
+                raise RunError("Local import source must be a stable trusted non-writable-by-others regular file")
+            metadata.append([info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns])
+        return {"path": str(path), "chain": chain, "metadata": metadata, "raw_edges": edges}
+    before = snapshot()
+    if before != snapshot():
+        raise RunError("Local image source changed during qualification")
+    return before
+
+
+def validate_import_records(records):
+    """Validate serialized authority without touching imports on every RPC."""
+    if type(records) is not dict or not 1 <= len(records) <= 200:
+        raise RunError("Invalid local-image capability records")
+    for name, record in records.items():
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,62}", name):
+            raise RunError("Invalid local-image platform binding")
+        if type(record) is not dict or set(record) != {"path", "chain", "metadata", "raw_edges"}:
+            raise RunError("Invalid local-image source binding")
+        chain = record["chain"]
+        if (
+            type(chain) is not dict or set(chain) != {"version", "complete", "provenance", "members"}
+            or type(chain["version"]) is not int or chain["version"] != 1
+            or chain["complete"] is not True or chain["provenance"] != "qemu-img-before-start"
+            or type(chain["members"]) is not list or not 1 <= len(chain["members"]) <= 64
+            or type(record["metadata"]) is not list or len(record["metadata"]) != len(chain["members"])
+        ):
+            raise RunError("Invalid local-image captured chain")
+        paths, identities = set(), set()
+        for index, (member, metadata) in enumerate(zip(chain["members"], record["metadata"])):
+            if (
+                type(member) is not dict or set(member) != {"path", "format", "device", "inode"}
+                or type(member["path"]) is not str or "\0" in member["path"]
+                or not Path(member["path"]).is_absolute() or ".." in Path(member["path"]).parts
+                or str(Path(member["path"])) != member["path"] or member["path"].startswith("//")
+                or not Path(member["path"]).name
+                or type(metadata) is not list or len(metadata) != 4
+                or any(type(value) is not int for value in metadata)
+                or metadata[0] < 0 or metadata[1] <= 0 or metadata[2] < 0
+                or any(type(member[key]) is not int for key in ("device", "inode"))
+                or metadata[:2] != [member["device"], member["inode"]]
+                or member["format"] not in ("qcow2", "raw")
+                or (index == 0 and member["format"] != "qcow2")
+                or (member["format"] == "raw" and index != len(chain["members"]) - 1)
+                or member["path"] in paths or tuple(metadata[:2]) in identities
+            ):
+                raise RunError("Invalid local-image chain member")
+            paths.add(member["path"])
+            identities.add(tuple(metadata[:2]))
+        if record["path"] != chain["members"][0]["path"]:
+            raise RunError("Local-image source path disagrees with captured head")
+        edges = record["raw_edges"]
+        if (
+            type(edges) is not dict or set(edges) != {"protocol", "members"}
+            or edges["protocol"] != "protected-local-raw-edges-v1"
+            or type(edges["members"]) is not list or len(edges["members"]) != len(chain["members"])
+        ):
+            raise RunError("Invalid local-image raw edge evidence")
+        for index, edge in enumerate(edges["members"]):
+            if (
+                type(edge) is not dict or set(edge) != {"parent", "raw", "path"}
+                or edge["path"] != chain["members"][index]["path"]
+                or edge["parent"] != (chain["members"][index - 1]["path"] if index else None)
+                or type(edge["raw"]) is not str or not edge["raw"] or "\0" in edge["raw"]
+                or (index == 0 and not edge["raw"].startswith("/"))
+                or (not edge["raw"].startswith("/") and ":" in edge["raw"])
+            ):
+                raise RunError("Invalid local-image raw edge member")
+
+
+def qualify_imports(binding, platforms, storage, *, raw_paths=None):
+    """Only before NEW allocation; callers hold the shared graph lock."""
+    imports = {}
+    for platform in platforms:
+        if platform.get("image_path"):
+            if platform["name"] in imports:
+                raise RunError("Duplicate local-image platform binding")
+            imports[platform["name"]] = import_snapshot(
+                platform["image_path"], storage,
+                raw_path=raw_paths[platform["name"]] if raw_paths is not None else None,
+            )
+        elif not platform.get("_base_binding"):
+            raise RunError("Qualified image imports cannot mix with unqualified installation-source platforms")
+    if not imports:
+        return binding
+    validate_import_records(imports)
+    return {**binding, "protocol": IMPORT_PROTOCOL, "imports": imports}
+
+
+def verify_import(data, platform, storage):
+    """Fresh source check before exclusive overlay publication and domain start."""
+    binding = data.get(KEY)
+    if not isinstance(binding, dict) or binding.get("protocol") != IMPORT_PROTOCOL:
+        raise RunError("Local-image qualification is absent; cannot adopt an existing generation")
+    validate(binding, storage)
+    expected = binding["imports"].get(platform["name"])
+    if expected is None or expected["path"] != platform.get("image_path"):
+        raise RunError("Local-image configured source differs from original qualification")
+    if import_snapshot(
+        platform["image_path"], storage, raw_path=expected["raw_edges"]["members"][0]["raw"],
+    ) != expected:
+        raise RunError("Local-image source chain changed since allocation")
+    return expected["chain"]
+
+
+def is_import(data, platform):
+    binding = data.get(KEY)
+    return (
+        isinstance(binding, dict) and binding.get("protocol") == IMPORT_PROTOCOL
+        and bool(platform.get("image_path")) and not platform.get("_base_binding")
+    )
+
+
+def validate_copy_records(records, storage):
+    from .image_import import validate_resolved
+
+    if type(records) is not dict or not 1 <= len(records) <= 200:
+        raise RunError("Invalid copied image import records")
+    for name, record in records.items():
+        if type(name) is not str or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,62}", name):
+            raise RunError("Invalid copied image import platform")
+        validate_resolved(record, storage)
+
+
+def resolve_imports(binding, platforms, raw_paths, storage):
+    """Before allocation; key locks must never be nested under the graph lock."""
+    from . import base_cache, base_cache_security, image_import
+
+    base_cache_security.require_capability()
+    cache = base_cache.BaseCache(storage)
+    imports = {}
+    resolved = {}
+    for platform in platforms:
+        if platform.get("image_path"):
+            if platform["name"] in imports:
+                raise RunError("Duplicate copied image import platform")
+            raw = raw_paths[platform["name"]]
+            selected = (platform["image_path"], raw)
+            if selected not in resolved:
+                resolved[selected] = image_import.resolve(platform, raw, cache)
+            imports[platform["name"]] = resolved[selected]
+        elif not platform.get("_base_binding"):
+            raise RunError("Copied imports cannot mix with unqualified installation sources")
+    validate_copy_records(imports, storage)
+    return {**binding, "protocol": COPY_PROTOCOL, "imports": imports}
+
+
+def copied_platform(data, platform, storage):
+    """Ephemeral execution view only: persisted normalized role config is unchanged."""
+    from . import base_cache
+
+    binding = data.get(KEY, {})
+    if binding.get("protocol") != COPY_PROTOCOL or not platform.get("image_path"):
+        return platform
+    validate_copy_records(binding["imports"], storage)
+    record = binding["imports"].get(platform["name"])
+    if record is None or record["binding"]["recipe"]["path"] != platform["image_path"]:
+        raise RunError("Copied import differs from original selected source")
+    base_cache.BaseCache(storage).verify_bound_image(record["binding"], record["path"])
+    return {**platform, "image_path": record["path"], "_image_import_binding": record["binding"]}
+
+
+def existing_copy_configuration(data, config, scenario, storage):
+    """Authenticated existing copy only; no original input filesystem lookup.
+
+    Called after handoff/admission identity authorization. Use the verified
+    copy for ordinary platform validation, then restore the recorded logical
+    source and compare the WHOLE effective configuration. No ignore flag or
+    caller-supplied replacement authority is accepted.
+    """
+    from . import admission, guest_control
+    from .backends import base_image_mode, validate_platforms
+
+    binding = data.get(KEY)
+    if (
+        type(binding) is not dict or binding.get("protocol") != COPY_PROTOCOL
+        or data.get("mode") != "supervised" or data.get("status") != "running"
+        or data.get("backend") != "kvm" or data.get("mutation_protocol") != "sealed-v1"
+        or data.get("context", {}).get("libvirt") != "qemu:///system"
+        or data.get("admission_protocol") != admission.PROTOCOL
+        or type(data.get("config")) is not dict
+    ):
+        raise RunError("Existing copied configuration requires authenticated supervised authority")
+    with transport(binding, storage):
+        recorded = data["config"]
+        imports = binding["imports"]
+        platforms = recorded.get("platforms")
+        if type(platforms) is not list or any(type(p) is not dict for p in platforms):
+            raise RunError("Recorded copied configuration has no platform authority")
+        originals = {p["name"]: p for p in platforms if p.get("image_path")}
+        if set(originals) != set(imports) or len(originals) != sum(bool(p.get("image_path")) for p in platforms):
+            raise RunError("Recorded copied platform authority differs from capability")
+        for name, platform in originals.items():
+            copied_platform(data, platform, storage)  # Verify actual cache provenance, never original input.
+        candidate = copy.deepcopy(config)
+        if type(candidate.get("platforms")) is not list:
+            raise RunError("Current copied configuration has no platforms")
+        selected = set()
+        for platform in candidate["platforms"]:
+            if type(platform) is not dict:
+                raise RunError("Invalid current copied platform")
+            name = platform.get("name")
+            if name not in imports:
+                if platform.get("image_path"):
+                    raise RunError("Current image platform has no copied authority")
+                continue
+            raw = platform.get("image_path")
+            if type(raw) is not str or not raw:
+                raise RunError("Current copied source identity is absent")
+            path = Path(raw)
+            if not path.is_absolute():
+                path = scenario / path
+            source = imports[name]["binding"]["sources"]["image"]
+            if str(path) not in (source["raw"], source["path"]):
+                raise RunError("Current copied source identity differs from recorded selection")
+            selected.add(name)
+            platform["image_path"] = imports[name]["path"]
+        if selected != set(imports):
+            raise RunError("Current copied platform set changed")
+        candidate["platforms"] = validate_platforms(
+            "kvm", candidate["platforms"], scenario, cache_mode=base_image_mode(candidate),
+        )
+        for platform in candidate["platforms"]:
+            if platform["name"] in imports:
+                if platform["image_path"] != imports[platform["name"]]["path"]:
+                    raise RunError("Copied validation path changed")
+                platform["image_path"] = originals[platform["name"]]["image_path"]
+        if guest_control.comparable_configuration(candidate) != guest_control.comparable_configuration(recorded):
+            raise RunError("Effective configuration changed from recorded copied generation")
+        return candidate
 
 
 @contextlib.contextmanager
@@ -319,10 +674,12 @@ def endpoint_unused(intent, subnet):
     return endpoint_observations(intent, subnet)
 
 
-def endpoint_observations(intent=None, subnet=None):
+def endpoint_observations(intent=None, subnet=None, *, query=None):
     """Shared closed-profile preflight and target-specific teardown scanner."""
     from .discovery import command, VIRSH
     from .network_references import owned_bridge
+    if query is not None:
+        command = query
     nets = inventory(command, network=True)
     domains = inventory(command, network=False)
     if intent is not None and (intent["id"] not in nets[1] or intent["id"] in nets[2]):

@@ -1641,6 +1641,417 @@ contract or mocked tests. See the
 the production unlocked admission read boundary remains unresolved, and no
 historical unsealed operation gains cleanup authority from the successful pair.
 
+## Prospective supervised local-image imports
+
+New qualified **supervised** local `image_path` allocations use
+`supervised-image-import-owned-v3`: a content-bound **copy**, resolved before
+`Store.allocate`, is the runtime backing. The normalized role/TUI `image_path`,
+selected OS and original file are not changed. Direct Molecule keeps its original
+in-place import semantics. The `managed_cache_owned` manifest key is retained,
+but its explicit protocol distinguishes copied imports from ISO builds and
+earlier borrowed-import records. No old journal is upgraded or adopted.
+
+`image_import.py` captures the original RAW selected path and checks every
+component with no-follow pinned directory descriptors **before** canonicalization,
+header probing or hashing. Ancestors are protected root/publisher-owned and
+non-group/world-writable (only protected root sticky intermediates are exempt).
+The readable input must be a regular single-link file, non-group/world-writable,
+already `virt_content_t:s0`, owned by root, the publisher or the explicitly named
+local NSS `qemu` account. There is no UID-range heuristic, guessed distribution
+account, caller-supplied UID allowlist, new package, policy installation or repair.
+Missing `qemu` is not an error for root/publisher input; it cannot authorize another
+owner. Accepting this file as **read input** does not authorize foreign-owned
+mutable runtime backing. Private run overlays and recursive cache imports refuse.
+
+Automatic copies enter a shared 0444 cache, not a confidentiality-preserving
+store. The input must already grant **read to owner, group and other** (0444 read
+bits), and **every original ancestor must grant search to every class** (0111).
+Private 0600/group-only files and 0700/group-restricted ancestors refuse before
+allocation even for root/publisher-owned inputs. No source permission is changed
+and selection/copy consent is not treated as secret-disclosure consent.
+Only supported local POSIX filesystems (ext2/3/4, XFS, Btrfs, tmpfs, overlay) qualify.
+Access ACLs and directory default ACLs are conservatively refused, including named
+denials; unreadable/unsupported ACL evidence fails closed. Default/inherited ACLs
+are never evidence that everybody can read. This policy does not support arbitrary
+NFS/CIFS/FUSE ACL semantics.
+
+Search-only directory namespaces are supported: source listing permission is
+not inferred or granted. Original paths, raw spelling, owner IDs and security/
+ancestor evidence stay in the private generation record. Shared intent/provenance
+contains only the public recipe's opaque path digest, content SHA/size, sharing
+policy and cache-object identity; it does **not** disclose the input pathname.
+Cache contents/selection are discoverable and this is not a path-obscurity or
+selection-confidentiality service. Confidential image inputs are not supported;
+use private file/directory permissions to prevent shared import.
+
+Header inspection and read-only checking use explicit `-f qcow2`, an inherited
+read-only FD and `/proc/self/fd/N`, never a canonical-path reopen or repair mode.
+Backing chains, external data, encryption and unsupported descriptors refuse
+before allocation. A full SHA256 is read over exactly the captured size, with
+short/growth detection and strict FD/path identity, UID/GID/mode/link/SELinux,
+mtime and ctime checks. `managed-image-import-source-v3` records this raw-path
+qualification, sharing policy and strict ancestor identity/security snapshots.
+The canonical JSON `managed-image-import-v3`
+recipe keys the selected normalized path, size and full SHA256; it is not a fake
+`_base_binding` or an assertion that a legacy image was an immutable ISO base.
+
+Resolution reuses the existing `BaseCache` key lock **outside the graph lock**.
+A hit verifies recipe, published security and full content identity against the
+selected source SHA/size. A miss copies exactly the captured byte count to a new
+same-filesystem private staging inode: no conversion, builder, guest, sysprep or
+source metadata mutation. The copy-stream hash and a separate bounded destination
+read must both equal the original bound SHA256. Strict original FD/path/security
+checks before/after copy reject replacement, truncation, growth and concurrent
+modification. Source callback/kind dispatch is honored at both publication
+boundaries; ISO source policy is unchanged.
+Sharing, ancestor identity/mode/ACL and file security are rechecked during reads,
+after copying and immediately before publication. A warm generation must freshly
+qualify the original **before** cache lookup; an old public cache entry cannot
+authorize a now-private input. The source/recipe/copied-capability v3 revisions
+bind sharing and label policies; v1/v2 copied-import bindings refuse rather than
+get reclassified. Existing v2 cache entries are not enrolled, mutated or removed.
+ISO and earlier in-place borrowed protocols are not renamed.
+
+Publication uses the already prepared shared-read-only cache namespace. Actual
+labels on staging directories, image and metadata are checked rather than
+inferred from pathname policy. Files become publisher-owned 0444, the published
+directory 0555, with fsync after final metadata and on the no-replace publication
+parent. A competing winner must verify; nothing is replaced, deleted, garbage
+collected or silently adopted from unfinished staging. Copy/durability failures
+before allocation cannot leave a newly allocated VM/network generation.
+
+Resolved records live in the capability, not normalized platform configuration.
+Only the backend's ephemeral platform selects the verified copy, with distinct
+import binding in `guest.managed_base`. Existing backing-source-only DAC and
+SELinux `relabel=no` XML applies to that verified copy; overlays and domain
+security remain dynamic. Copy identity/security is verified before publication,
+before/after customization and after start. Once resolution succeeds, source
+changes or disappearance do **not** invalidate that generation: customization,
+guest restart, transport and cleanup do not reopen the original. A later
+generation freshly qualifies/hashes the selected source and chooses its own key.
+Run cleanup removes only its owned resources, never the shared copied base.
+After valid publication, changing the original's permissions does not revoke an
+already shared copy or retroactively privatize those bytes. No automatic GC or
+confidential-copy mode is provided.
+
+#### Narrow copied-base SELinux normalization (v3)
+
+Only a verified **published copied-import** canonical `base.qcow2` can progress
+from `unconfined_u:object_r:virt_content_t:s0` to
+`system_u:object_r:virt_content_t:s0`. Unchanged contexts are allowed; the reverse
+is forbidden, even when publication originally captured `unconfined_u`.
+Full-context parsing permits exactly these users, role `object_r`, type
+`virt_content_t`, range `s0`, no categories or malformed/missing components.
+This is not a universal SELinux-user equivalence. ISO bases, original inputs,
+overlays, directories and provenance metadata acquire no normalization authority.
+Original-source captured full security remains exact.
+
+Every observation freshly checks enforcing SELinux, active **targeted** policy,
+and the default context of the actual canonical published pathname, which must be
+exactly `system_u:object_r:virt_content_t:s0`. Existing root-controlled host
+`getenforce`, `sestatus` and `matchpathcon` tools are verified before/after use;
+missing tools, unsupported policy/platform or uncertainty refuse. No dependency,
+privilege, `chcon`, `restorecon` or in-place base mutation is introduced.
+
+A separate publisher-owned 0700 `.copied-labels-v3/<key>/` sidecar holds a 0600
+ledger. A unique epoch and ledger device/inode are bound into immutable public
+provenance, and the private header binds that provenance digest, canonical image
+identity/hash and full initial DAC/ACL/security. Enrollment is durable before
+the no-replace publication becomes discoverable. Orphan epochs are retained;
+missing/replaced/mismatched ledgers never reset or silently re-enroll.
+The ledger itself supplies a per-object lock, held across fresh policy checks,
+the full stable fingerprint, descriptor checks and durable monotonic update.
+Parallel/stale consumers must consult the latest locked state, not their earlier
+publication snapshot. No graph lock is added for this observation protocol.
+Interrupted updates retain an uncertainty marker and refuse subsequent use;
+write/fsync failures cannot report lifecycle success. There is no automatic
+repair, epoch downgrade, ledger GC or hostile-publisher security boundary.
+
+Across audited settled phases only, the one-way transition may advance the
+ledger. A helper-failure/uncertain path may verify without advancing; it cannot
+authenticate a new context or produce a completion seal. Within any fingerprint
+the **complete context must remain unchanged**. The existing finite three-attempt
+published-base ctime-only retry remains, but only when the full label and all
+security are unchanged; label changes never qualify for that retry. Full SHA,
+device/inode/size/mtime, UID/GID/mode/links and absent ACLs remain exact.
+Public context/lifecycle/control resolution also follows this boundary: only
+after handoff/admission authorization and original-live-supervisor validation,
+the recorded copied capability supplies the verified cache path for ordinary
+platform validation. The logical original path is restored and the entire
+normalized effective configuration must match the recorded generation (using
+the existing ephemeral-relocation comparison). No original-path resolve/stat,
+user ignore flag or arbitrary replacement authority is involved. Missing/rebound
+originals are harmless to that authenticated generation; changed configuration,
+invalid copy provenance, unauthenticated claims, direct use and new allocation
+do not gain this exception.
+
+Reads can update original atime; there is no atime-preservation promise.
+Original bytes, owner, mode, mtime/ctime and label are not intentionally changed.
+This is not a consistency guarantee for a live guest disk, cryptographic proof
+of the selected image's author, or protection against hostile root/QEMU/publisher
+writers. It is bounded stable-input copying under the existing cooperative
+native-host trust model. Existing label/capability prerequisites refuse rather
+than install policy or request additional privilege.
+
+Campaign **363** completed the actual original-source TUI scenario successfully
+and was cleaned up. This is Fedora 44 host runtime evidence only, not Rocky 10
+or Fedora 43 acceptance. Its durable raw `copy_unchanged:false` remains unchanged.
+The qualified facts are `content_DAC_unchanged:true`,
+`approvednormalizationobserved:true`, `fullcontextunchanged:false`; this was not
+a zero-relabel observation. Original source file checks were unchanged, but a
+captured ancestor ctime changed: do not infer complete ancestor metadata stability.
+The actor/timing of the copied-base label change is unproven. Backing-source-only
+`relabel=no` XML was correct; customization before that XML is plausible, not
+proven attribution. Campaign 363 alone does not qualify the v3 epoch/ledger code.
+
+Subsequent campaign **364** passed the actual original PostgreSQL TUI path with
+v3 copied backing and current-only diagnostics off: create, prepare, converge,
+idempotence (`changed=0`), verify and destroy, followed by SEALED supervisor cleanup.
+The lease was freed, domain/network/writable overlay were absent, worker sessions
+were zero and admission was clear. Copy content/DAC remained unchanged, while
+full SELinux context did not: the approved one-way normalization advanced the
+**same epoch** ledger during runtime before the final observer, with no further
+advance during postruntime verification. Original source-file facts/settings
+were unchanged (atime excluded); this is not a claim of all-ancestor ctime stability.
+The [source-qualified acceptance record](../TESTING.md#original-image-tui-v3-acceptance-2026-11-28)
+identifies the pending producing working tree and opaque evidence digest.
+This is Fedora 44 host evidence, not a release pin, separate native power-RPC
+qualification or RHEL/Rocky 10/Fedora 43 platform acceptance.
+
+### Earlier borrowed-import family compatibility
+
+`supervised-local-image-owned-v1` records retain their original semantics below.
+New CLI allocations use the copied family above, not this in-place family.
+`managed-cache-owned-v1` ISO records and their recorded field shape are unchanged.
+No inspection or cleanup path inserts capabilities into an old journal.
+
+This applies to the original role/TUI `image_path` shape without adding a fake
+`_base_binding`, changing canonical image variables, switching OS/source to ISO,
+or tagging a legacy image as an immutable managed base. The same protected local
+Unix endpoint, complete-view network preflight, original live supervisor,
+self-namespace/storage continuity, graph locks and private non-export policy
+described above apply. Guest power control and cleanup share that transport.
+Direct Molecule image imports retain their existing behavior and journal shape.
+
+Qualification requires a readable complete local file chain with a qcow2 head
+and supported qcow2/raw backing members. Source files and parents must meet the
+trusted root/publisher ownership and non-group/world-writable policy; sources
+must remain stable for the lifetime of consumers. Private run-overlay exports,
+explicit imports into the managed-cache namespace, external-data/unsupported
+chains and unqualified mixed installation sources refuse before allocation.
+No permissions, labels, source files or host configuration are repaired.
+Import qualification traverses **every** source ancestor, not just its immediate
+parent, and rejects shared group-writable intermediates even when the group is
+the publisher's. The sole shared-ancestor exception is a root-owned sticky
+intermediate (such as `/tmp`) followed by checked root/publisher-owned directories;
+the immediate source parent is never exempt. The same traversal is repeated for
+head and backing members at each pre-mutation source check. Generic legacy
+`Storage` traversal is unchanged.
+
+Import evidence also records `protected-local-raw-edges-v1`: the original head
+spelling and every raw `backing-filename`, its parent and verified canonical
+target. Qualification reads one header at a time without `--backing-chain`.
+Before each header probe it walks the **original** edge with pinned no-follow
+directory descriptors, checking every component (including those before `..`)
+and the regular, non-symlink leaf; only then may it canonicalize. A trusted
+resolved target does not excuse an unsafe raw alias. `full-backing-filename`
+cannot substitute for missing raw evidence. Relative and absolute protected
+edges work; symlink aliases, untrusted raw ancestry, cycles and inconsistent
+head identities refuse before allocation. Raw-edge evidence is checked again
+before overlay source use/customization, define/start and guest restart.
+This is new-import-only; generic `image_chain` and direct/legacy semantics are
+unchanged, and no old journal receives raw-edge evidence retroactively.
+
+Two fresh header/metadata captures bind canonical paths, formats, device/inode,
+size and mtime before allocation. The captured chain is verified again before
+exclusive overlay publication and immediately before define/start. Chain,
+pathname or metadata changes refuse; unknown helper/I/O failures are not
+converted into cache-validation completion seals. This is metadata/chain
+continuity under trusted cooperative writers, **not cryptographic content
+immutability** of imported mutable images. No published-base retry/hash policy
+is applied to imports, and out-of-band writers or later path/symlink/bind-mount
+rebinding remain outside the non-export contract.
+
+Only independently eligible new private overlay publications use the existing
+relevance-scoped pending guard. A disjoint stale historical source claim is
+structurally checked but not statted; any recorded candidate path or device/inode
+match still denies deletion. Current candidate chains and explicit live/persistent
+backend references remain strict. Imported bases are never deleted by run cleanup.
+
+This prospective applicability extension does not authorize replay, profile
+adoption, supervisor revival or completion of an old unsealed DESTROY. Retained
+disk/network-tail recovery is a separate reviewed operator-authority task.
+Earlier bounded ISO/cache acceptance did not qualify the original-image TUI path.
+Campaign 364 subsequently verified that unchanged path without disposable-ISO
+substitution under the **v3 copied** profile above; it does not retroactively
+qualify the earlier borrowed family or grant authority to retained journals.
+
+## One-run operator-authorized current-object settlement
+
+`isolated_runs.operator_tail` is a separate narrow operator-authority entry point
+for the single separately approved private authorization scope only. It is **not** the
+prospective capability, historical recovery, supervisor revival, a generic
+force-cleanup mechanism or authority for other retained runs. Its fixed profile
+is `operator-current-private-tail-v1`; no target, URI, source hash, force,
+sudo or namespace-witness options exist. It requires the original boot, ordinary
+owning UID, sealed CREATE, still-unsealed exact DESTROY, already-closed admission,
+exact original private publication and current disk/network identities. Missing
+historical executed-module hashes/checkpoints are not authority prerequisites:
+the authority is explicit operator consent for the qualified **current** objects.
+Git availability and historical error messages are not execution attestation.
+
+After code/security review, the tester/operator may use the approved environment:
+
+```bash
+PYTHONPATH=scripts python -B -m isolated_runs.operator_tail plan
+# Inspect the private saved plan and its assumptions before granting consent.
+PYTHONPATH=scripts python -B -m isolated_runs.operator_tail apply \
+  --plan <printed-sha256> \
+  --accept-profile operator-current-private-tail-v1
+```
+
+Neither command has been run against the retained generation by the developer.
+Before those commands, the tester/operator must provision
+`.operator-tail-authorization.json` in the existing private allocator state root,
+outside this repository (root directory 0700, profile regular single-link file
+0600 owned by the ordinary operator UID). No profile pathname or replacement
+approval digest can be passed on the CLI. The loader reads that fixed private
+location, verifies the **code-pinned opaque approval SHA256** before using any
+target path, and validates the closed schema and lexical storage namespace.
+Changed/malformed profiles refuse; arbitrary target JSON is not cleanup authority.
+Changing that approval requires a separately reviewed code change and operator
+authorization, not a force flag. Profile and plan digests are separate: accepting
+a plan does not approve a different target profile.
+
+The private profile has exactly `version: 1`, the generic `profile` string above,
+canonical UUID strings `run`, `create`, `destroy`, `boot`, `domain`, `network`,
+owned `domain_name` and derived `network_name`, numeric `uid`, `device`, `inode`,
+and absolute owned-overlay `disk`. The tester constructs it **privately** from
+the already authorized run's manifest/target selection, reviews it against the
+explicit operator consent, and compares its canonical JSON digest (sorted keys,
+compact comma/colon separators, UTF-8) with `APPROVED_PROFILE_SHA256`. Do not
+silently change either side to make a mismatch pass. `uid` is the original
+manifest/helper's executing UID, not a reported disk owner from another view.
+Provisioning private authorization is a separate explicitly authorized handoff;
+it is not permission to execute plan/apply. Do not put real UUIDs, boot IDs, UID/inode values,
+private profiles, plans or receipts in code, docs, tests or Git. Ignore patterns
+provide an additional accidental-publication guard; they are not confidentiality
+controls. Public test profiles are synthetic.
+
+`plan` qualifies current prerequisites without changing resources or the manifest;
+it durably writes a private `operator-tail-plan.json` in the existing run
+directory (never `/tmp`). This contains the exact original journal bytes as
+base64 and their SHA256, original operation digest, current chain/file metadata,
+network XML/dependency observations, daemon capability UUID, protected socket
+identity, boot and pinned self namespace/storage identities. Treat it as private
+operator evidence, not a public artifact. Apply requalifies the exact saved plan
+and requires both its digest and the explicit fixed profile acceptance.
+Current controller/helper source-byte hashes are also bound so code changes
+require a new plan/review. These are current source measurements, not a claim
+about historical execution or a replacement for operator consent.
+The binding covers the entire local Python helper package, a conservative
+superset of the relevant transitive module closure, including
+`direct_network_tail_plan.canonical_bytes` used by network XML comparison.
+
+Both paths take existing nonblocking supervisor/resource/graph locks, never
+reopen admission and never refresh an old capability. Full owning-UID proc
+visibility, native self/PID-view agreement, original worker births and all
+recorded sessions are checked repeatedly, including leaderless sessions. Reused
+PIDs, surviving members, identifiable lifecycle/storage/libvirt clients,
+unclassifiable owning-UID processes, unreadable/malformed/inconsistent proc data,
+hidden proc mounts or changed namespaces/storage/endpoint refuse. This is a
+cooperative-UID launch fence under closed admission and locks, **not** proof that
+no process ever escaped with `setsid`, no daemon queue ever existed, or no process
+exists anywhere on a physical host. The operator accepts native-host trust,
+cooperative non-detaching workers/tools, exclusive writers and private non-export.
+An actually identified unsettled client remains a refusal.
+Every recorded PID is checked for absence independently before and after the
+owning-UID scan: a foreign-UID reused PID or credential transition is not
+filtered into absence. Recognizable qemu/storage clients and target substrings
+inside standard `file=...`, `--disk=path=...`, JSON filename and UUID/name
+arguments also refuse, even outside recorded sessions. Conservative false
+positives require inspection; this is still not universal consumer discovery.
+
+This operator-only profile has one narrow credential exception:
+`preexisting-document-portal-helper-v1`. All processes' PID birth, PPID, process
+group, SID, UID tuple and pinned proc-directory identity are read/rechecked
+**before** the credential filter; recorded worker PID/session/group/parent
+relationships always refuse, even with root/foreign credentials. The ordinary
+homogeneous owning-UID path is unchanged. Unknown mixed credentials still refuse.
+
+The exception requires exactly an owning-real-UID/root-effective-saved-filesystem
+UID tuple, root-owned proc entry, a live self-session/self-process-group helper,
+and stable readable `fusermount3 -o` document-portal arguments: the closed
+`rw,nosuid,nodev,fsname=portal,auto_unmount,subtype=portal` option set and
+`-- /run/user/<operator-uid>/doc`. Child and parent births must predate **every**
+recorded run worker in the same boot; neither may have a recorded-worker
+relationship or recognizable target/client argument. A stable ordinary-UID
+parent must have a readable actual `/proc/<parent>/exe` matching the protected,
+root-owned, non-writable `/usr/libexec/xdg-document-portal` file, with no symlink
+ancestry. Parent and child birth, relationships, credentials, command lines and
+proc identities are rechecked around that observation.
+
+The exact classification evidence, including current parent executable identity,
+is bound into the private plan and revalidated during apply, worker settlement,
+independent parent checks and allocator publication. Any unknown/unreadable
+evidence, change or disappearance refuses; changed source code requires a new
+plan as usual. No child executable or namespace probe, signal, extra privilege
+or installed-helper setuid-bit inference is used. The classification does
+**not authenticate the child's actual executable**: it establishes bounded
+preexisting non-run provenance under the accepted cooperative-UID/native-host
+assumptions, not universal consumer absence or permission for other mixed-UID
+processes. The private target authorization and opaque approval pin are unchanged.
+
+Complete stable active/persistent endpoint inventories require absence of both
+owned domain UUID and name, no explicit disk/network references, exact active
+**transient** network XML/subnet and stable dependency views. Unsupported or
+unresolvable explicit references refuse. All outstanding managed source claims
+are structurally checked; recorded path **or** device/inode overlap denies deletion.
+Disjoint stale historical paths are not opened or upgraded. There is no kernel
+route/bridge absence claim, physical-host attestation or immutable imported-base
+claim.
+Pool/volume, protocol and device source forms (including nested backing sources)
+are rejected before the generic XML storage resolver. That resolver is never
+allowed to issue implicit-endpoint volume queries from this profile.
+
+Apply forks a new session behind a gate. The parent durably writes an additive
+intent with exact worker birth and plan digest **before** opening the gate.
+The worker inherits held lock/namespace descriptors, independently requalifies,
+pins the candidate file and directory, checks its single-link original identity,
+then rechecks the directory entry immediately before relative unlink and parent
+directory fsync. Linux has no inode-conditional unlink; cooperative exclusive
+writers are essential. It renews network dependencies, durably records
+`network-removing` and destroys only the exact network UUID. Socket/view/daemon
+binding is checked around RPCs. No installation, permissions or host settings
+are changed.
+
+The parent waits for worker exit and full session absence, independently checks
+current disk/network/domain absence, then fsyncs a separate parent receipt.
+Only afterward, under the allocator lock and renewed checks, `Store.save`
+atomically publishes `cleaned` to release the manifest lease **last**. The
+receipt states `original_destroy_completed: false` and
+`current_objects_removed: true`, with endpoint-only scope and explicit operator
+authority. Original CREATE/DESTROY objects are unchanged; the exact previous
+manifest is retained in the saved plan. No TUI database/history is edited or
+failed test relabelled PASS; the separate receipt is the cleanup evidence.
+
+Any existing attempt intent/progress/receipt blocks another plan/apply, including
+crashes, lost gate/parent, uncertain RPC, unexpected absence/replacement, unlink,
+fsync or publication failures. There is **no automatic retry/adoption**.
+Nonterminal failure retains the manifest lease. A terminal rename followed by
+directory-fsync failure is reported as visible publication ambiguity—not a
+promise of rollback or a safe retry. Reinspection and separately reviewed
+authority are required after any partial attempt.
+
+The one specifically authorized retained run has been **SETTLED** through this
+supported operator acknowledgement and separate receipt, not manual database
+edits. Its original operation bytes and receipt remain preserved; this does not
+complete or relabel the original incomplete operation. All other old orphan runs
+remain untouched. See the [acceptance record](../TESTING.md#original-image-tui-v3-acceptance-2026-11-28).
+The separate known production admission-read boundary remains open, not introduced
+by this change. Optional witness deployment is not a default requirement and
+does not imply a `NOPASSWD` grant.
+
 ## Historical reconciliation plan and apply
 
 **Only the profiled historical failed-create interface above uses the following

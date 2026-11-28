@@ -24,10 +24,11 @@ class SettledCreateFailure(RunError):
 
 
 def validate_failed_seal(data, operation):
-    from .managed_owned import KEY, PROTOCOL
+    from .managed_owned import COPY_PROTOCOL, IMPORT_PROTOCOL, KEY, PROTOCOL
 
     if (
-        type(data.get(KEY)) is not dict or data[KEY].get("protocol") != PROTOCOL or data.get("mode") != "supervised"
+        type(data.get(KEY)) is not dict or data[KEY].get("protocol") not in (PROTOCOL, IMPORT_PROTOCOL, COPY_PROTOCOL)
+        or data.get("mode") != "supervised"
         or data.get("admission_protocol") != admission.PROTOCOL
         or data.get("mutation_protocol") != "sealed-v1" or operation["action"] != "create"
         or operation.get("failure_checkpoint") not in _FAILED_CHECKPOINTS

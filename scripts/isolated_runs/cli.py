@@ -277,12 +277,21 @@ def run(args, store: Store) -> int:
         raise RunError("Linux pidfds and Python 3.9+ are required")
     environment = managed_environment()
     config = parse_configuration(role, args.scenario, environment)
+    original_platforms = config.get("platforms")
     config["platforms"] = validate_platforms(
         args.backend, config.get("platforms"), role / "molecule" / args.scenario,
         cache_mode=base_image_mode(config) if args.backend == "kvm" else None,
     )
     context = {"podman": podman_context(), "libvirt": "qemu:///system"}
-    if args.backend == "kvm" and any(item.get("_base_binding") for item in config["platforms"]):
+    raw_import_paths = {}
+    if args.backend == "kvm":
+        for original in original_platforms:
+            if original.get("image_path"):
+                source = Path(original["image_path"])
+                if not source.is_absolute():
+                    source = role / "molecule" / args.scenario / source
+                raw_import_paths[original["name"]] = str(source)
+    if args.backend == "kvm" and any(item.get("_base_binding") or item.get("image_path") for item in config["platforms"]):
         from .storage import Storage
 
         storage = Storage()
@@ -301,6 +310,13 @@ def run(args, store: Store) -> int:
                 for item in config["platforms"] if item.get("_base_binding")
             }.values():
                 cache.lookup(warm_binding)
+            if any(item.get("image_path") for item in config["platforms"]):
+                binding = managed_owned.resolve_imports(binding, config["platforms"], raw_import_paths, storage)
+                with lock(store.root / ".storage-graph.lock"):
+                    private_pending_claims(store, context)
+        # Import bindings are a distinct creation-time family; enter that exact
+        # recorded transport before allocating, without changing platform config.
+        with managed_owned.transport(binding, storage):
             data = store.allocate(
                 args.backend, context, discover, role, args.scenario, managed_cache_owned=binding,
             )

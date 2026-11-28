@@ -10,6 +10,7 @@ from pathlib import Path
 import stat
 from types import SimpleNamespace
 import unittest
+from fixture_umask import preserve_umask
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
@@ -301,6 +302,7 @@ class RouteRecoveryTests(unittest.TestCase):
         self.assertEqual(data["recoveries"]["attempts"][-1]["phase"], "resources_verified")
         self.assertNotIn("completion", data["operations"][-1])
 
+    @preserve_umask
     def test_invalid_route_cli_output_is_bounded(self):
         fixture = self.fixture
         with contextlib.ExitStack() as stack:

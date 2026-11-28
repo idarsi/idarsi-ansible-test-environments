@@ -1,8 +1,10 @@
 """Logical inventory names remain independent of physical resource identities."""
 
 import argparse
+import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -54,16 +56,33 @@ class LogicalNamesTests(unittest.TestCase):
 
     def test_both_entrypoints_reject_before_allocation(self):
         args = argparse.Namespace(role=str(Path(__file__).parent), scenario="validation", backend="podman")
-        config = {"platforms": [self.platform("podman", "A" * 64)]}
-        store = Mock()
-        with patch.object(cli, "parse_configuration", return_value=config), \
-                patch.object(cli.shutil, "which", return_value="/fixture/tool"):
-            with self.assertRaisesRegex(RunError, "Platform name"):
-                cli.run(args, store)
-        with patch.object(context, "parse_configuration", return_value=config):
-            with self.assertRaisesRegex(RunError, "Platform name"):
-                context.resolved(args, store)
-        self.assertEqual(store.mock_calls, [])
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            ephemeral = root / "ephemeral"
+            config = {
+                "platforms": [self.platform("podman", "A" * 64)],
+                "ansible": {"env": {"IDARSI_MOLECULE_BACKEND": "podman"}},
+                "driver": {"name": "default", "options": {"managed": True},
+                           "safe_files": [str(ephemeral / "collections" / "*")]},
+                "_idarsi_effective_scenario": args.scenario,
+                "_idarsi_effective_role": str(Path(args.role).resolve()),
+                "_idarsi_effective_ephemeral": str(ephemeral),
+                "_idarsi_effective_env": {},
+            }
+            # Supply the valid non-mutating execution context before exercising
+            # the invalid name; missing backend metadata is a different guard.
+            store = Mock(root=root / "state")
+            with patch.dict(os.environ, {}, clear=True), patch.object(
+                cli, "parse_configuration", return_value=config,
+            ), patch.object(cli.shutil, "which", return_value="/fixture/tool"):
+                with self.assertRaisesRegex(RunError, "Platform name"):
+                    cli.run(args, store)
+            with patch.dict(os.environ, {}, clear=True), patch.object(
+                context, "parse_configuration", return_value=config,
+            ):
+                with self.assertRaisesRegex(RunError, "Platform name"):
+                    context.resolved(args, store)
+            self.assertEqual(store.mock_calls, [])
 
     def test_authoritative_kvm_mapping_preserves_exact_logical_name_and_limits(self):
         name = "A_b-" + "x" * 59

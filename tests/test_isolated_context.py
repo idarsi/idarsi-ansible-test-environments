@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from fixture_umask import current_umask, preserve_umask
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -302,6 +303,7 @@ class DirectContextTests(unittest.TestCase):
                 self.assertEqual(context.resolved(args, store)[0]["mode"], "supervised")
                 cli.lifecycle(store, "destroy", data["id"])
 
+    @preserve_umask
     def test_supervised_inspect_includes_manifest_as_single_json_object(self):
         result = {"mode": "supervised", "generation": "generation"}
         output = io.StringIO()
@@ -314,6 +316,7 @@ class DirectContextTests(unittest.TestCase):
             self.assertEqual(context.main([
                 "inspect", "--backend", "podman", "--scenario", "podman-test",
             ]), 0)
+            self.assertEqual(0o077, current_umask(), "The real CLI's private policy remains active inside its test")
             self.assertEqual(json.loads(output.getvalue())["manifest"]["subnet"], "10.0.0.0/24")
 
     def test_initial_destroy_preserves_collections_and_allocates_nothing(self):

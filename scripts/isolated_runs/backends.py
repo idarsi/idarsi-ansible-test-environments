@@ -365,7 +365,10 @@ class Backend:
         from .cooperative_stop import check_create_stop
 
         check_create_stop(self.store, self.data, "before-network")
-        if self.data["backend"] == "kvm" and any(item.get("_base_binding") for item in platforms):
+        if self.data["backend"] == "kvm" and (
+            any(item.get("_base_binding") for item in platforms)
+            or self.data.get(managed_owned.KEY, {}).get("protocol") == managed_owned.COPY_PROTOCOL
+        ):
             base_cache_security.require_capability()
             with base_cache.BaseCache(self.storage).directory():
                 pass
@@ -396,6 +399,15 @@ class Backend:
         """Build through ordinary ownership/journalling, then use the image path."""
         from .cooperative_stop import check_create_stop
 
+        try:
+            platform = managed_owned.copied_platform(self.data, platform, self.storage)
+        except base_cache.CacheValidationFailure as error:
+            if self.data.get(managed_owned.KEY, {}).get("protocol") != managed_owned.COPY_PROTOCOL:
+                raise
+            from .cooperative_stop import SettledCreateFailure
+
+            managed_owned.validate(self.data[managed_owned.KEY], self.storage)
+            raise SettledCreateFailure(self.data["id"], "cache-lookup") from error
         binding = platform.get("_base_binding")
         if not binding:
             return platform
@@ -539,20 +551,25 @@ class Backend:
         if self.owned_domain(guest):
             raise RunError("Domain already exists")
         if "image_path" in platform:
-            if platform.get("_base_binding"):
+            if platform.get("_base_binding") or platform.get("_image_import_binding"):
+                binding = platform.get("_image_import_binding") or platform["_base_binding"]
                 self.verify_guest_base(
-                    base_cache.BaseCache(self.storage), platform["_base_binding"], platform["image_path"],
+                    base_cache.BaseCache(self.storage), binding, platform["image_path"],
                     "guest-base-before-publication",
                 )
                 guest["managed_base"] = {
-                    "binding": platform["_base_binding"], "path": platform["image_path"],
+                    "binding": binding, "path": platform["image_path"],
                 }
                 self.save()
             # Lock order is always this run's resource lock, then graph lock.
             # Publish backing dependencies before any overlay preparation;
             # another run must not unlink a source while this guest is pending.
             with lock(self.store.root / ".storage-graph.lock"):
-                guest["source_chain"] = image_chain(Path(platform["image_path"]), before_start=True)
+                guest["source_chain"] = (
+                    managed_owned.verify_import(self.data, platform, self.storage)
+                    if managed_owned.is_import(self.data, platform)
+                    else image_chain(Path(platform["image_path"]), before_start=True)
+                )
                 self.save()
         guest["disks"] = []
         with contextlib.ExitStack() as stack:
@@ -612,6 +629,8 @@ class Backend:
         cache = base_cache.BaseCache(self.storage)
         if "image_path" in platform:
             image = platform["image_path"]
+            if managed_owned.is_import(self.data, platform):
+                managed_owned.verify_import(self.data, platform, self.storage)
             if json.loads(command(["qemu-img", "info", "--output=json", image]))["format"] != "qcow2":
                 raise RunError("Image must be qcow2")
             self.disk_command(record, disk + ["-F", "qcow2", "-b", image, str(path)])
@@ -624,6 +643,8 @@ class Backend:
             )
             if managed:
                 self.verify_guest_base(cache, managed["binding"], image, "guest-base-before-customize")
+            if managed_owned.is_import(self.data, platform):
+                managed_owned.verify_import(self.data, platform, self.storage)
             try:
                 self.disk_command(record, [
                     "virt-customize", "--format", "qcow2", "-a", str(path), "--hostname", guest["logical"],
@@ -633,7 +654,11 @@ class Backend:
                     "--chmod", "0600:/etc/NetworkManager/system-connections/99-idarsi-test.nmconnection",
                     "--selinux-relabel",
                 ], timeout=platform["install_timeout"])
-            finally:
+            except BaseException:
+                if managed:
+                    cache.verify_bound_image(managed["binding"], image, advance_label=False)
+                raise
+            else:
                 if managed:
                     cache.verify_bound_image(managed["binding"], image)
             install = ["--import"]
@@ -686,6 +711,8 @@ class Backend:
         # Do not hold the shared lock during guest installation or SSH polling.
         # --noautoconsole without --wait returns after initial definition/start.
         with lock(self.store.root / ".storage-graph.lock"):
+            if managed_owned.is_import(self.data, platform):
+                managed_owned.verify_import(self.data, platform, self.storage)
             for owned in guest["disks"]:
                 owned["image_chain"] = image_chain(Path(owned["path"]), before_start=True)
             self.save()

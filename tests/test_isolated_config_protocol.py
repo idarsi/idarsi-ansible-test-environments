@@ -12,6 +12,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+from fixture_umask import preserve_umask
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -112,6 +113,7 @@ class ConfigProtocolTests(unittest.TestCase):
                 backend.assert_not_called()
                 spawn.assert_not_called()
 
+    @preserve_umask
     def test_existing_cli_error_boundary_never_emits_raw_response_or_traceback(self):
         for response in INVALID:
             store = Mock()

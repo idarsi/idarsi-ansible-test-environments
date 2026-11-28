@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from fixture_umask import preserve_umask
 from unittest.mock import patch
 import uuid
 import xml.etree.ElementTree as ET
@@ -451,6 +452,7 @@ class GuestTests(unittest.TestCase):
         self.assertEqual(refused.exception.code, "READONLY_STATE")
         self.bridge_mock.assert_not_called()
 
+    @preserve_umask
     def test_cli_success_is_only_fixed_seven_key_receipt(self):
         result = self.invoke()
         with patch.object(guest, "validate", return_value=result), \

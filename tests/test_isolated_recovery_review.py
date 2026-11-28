@@ -12,6 +12,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from fixture_umask import preserve_umask
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
@@ -189,6 +190,7 @@ class ReviewStateTests(unittest.TestCase):
         with self.assertRaisesRegex(RunError, "firewall_expression_unproven"):
             network.nft_expressions([{"match": {"op": "==", "left": left, "right": "@unknown"}}], subnet, "itfixture")
 
+    @preserve_umask
     def test_both_malformed_inventory_passes_have_bounded_cli_json(self):
         fixture = self.fixture
         fixture.new_boot()
@@ -216,6 +218,7 @@ class ReviewStateTests(unittest.TestCase):
                 self.assertNotIn("secret", output.getvalue())
                 self.assertNotEqual(fixture.store.load(fixture.run_id)["status"], "cleaned")
 
+    @preserve_umask
     def test_cli_also_bounds_direct_parse_error(self):
         fixture = self.fixture
         with patch.object(Store, "open_existing", return_value=fixture.store), \
