@@ -213,3 +213,7 @@ for exact-run retry and the remaining backend recovery limitations.
 KVM guest installation/SSH polling can stop at a completed-host-command boundary;
 cleanup then uses exact-UUID `virsh destroy` for forced guest poweroff before
 private disk/network removal. A stopped-create seal is not test success.
+
+## License
+
+This project is licensed under the [MIT](LICENCE) license.
