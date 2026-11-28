@@ -766,6 +766,199 @@ flock/fsync semantics. Multiple runner users require a coordinator not provided
 here. External tools can race allocation; do not independently allocate
 overlapping networks while tests are running.
 
+Ordinary libvirt network discovery uses a bounded **whole inventory** read:
+canonical unique UUID set A, every definition with matching scalar UUID/name and
+valid existing IPv4 subnet/route semantics, then UUID set B. Only A=B returns the
+complete pass. Set changes discard every collected definition and restart, with
+at most **three passes in 60 seconds total** and no retry sleeps. Each subprocess
+is capped by the remaining deadline and the existing 60-second command timeout;
+time spent revalidating command bindings (including nested probes) consumes the
+same deadline. Exhaustion fails closed, before allocation publishes a run/lease.
+
+The sole command-error retry is a structured nonzero virsh failure with the known
+C-locale UUID-specific network-not-found form for the exact queried UUID, followed
+by a successful fresh list independently confirming that UUID absent. That also
+discards the entire pass; it never returns a partial inventory or treats errors
+as empty discovery. UUID/schema/identity/addressing errors, authentication or
+connection failures, missing tools, timeouts, localized/unknown errors and failed
+confirmations remain fatal even if a later inventory might omit the UUID.
+Only these classified calls force `LC_ALL=C`/`LANG=C`, preserving the approved client
+environment and existing `command_binding` endpoint/live-authority checks on every
+attempt/confirmation. Other commands retain their default locale/timeout behavior.
+Typed error argv/status/stderr are private internal facts; the legacy error string
+is preserved, while its representation omits private arguments/stderr.
+
+Injected restricted recovery runners retain their authenticated argv-only
+interface and existing timeout/environment policy: one strict A/dump/B pass,
+no locale assumptions, error reclassification or retry. An opaque runner cannot
+have its internal subprocess timeout reduced through this interface; this patch
+does not claim the ordinary remaining-time subprocess cap for those runners.
+Their failures or changing sets refuse, not fall back. No frozen recovery source
+profile is refreshed. Ownership/cleanup callers still require complete discovery.
+
+Equal UUID sets are a stability check, **not** an atomic global network snapshot:
+external tools can change XML in place without changing UUID membership. Existing
+cooperative host assumptions and allocator/manifest subnet leases still apply.
+No graph lock or lock-order change is added by discovery. It grants no
+NULL-reservation release, stderr-based TUI adoption or authority over an existing
+admission token. Optional prospective startup receipts are a separate contract.
+
+### Prospective startup request receipts v1
+
+Scenario-context advertises `startup_requests: ["startup_requests:v1"]`.
+`test-run run --startup-request NONCE ...` accepts only a fresh 32-lowercase-hex
+nonce, never a caller-selected generation UUID. The optional wrapper durably
+journals before the decorated run's validation/source/discovery. Existing default
+execution and the first flushed `Run ID: ...` stdout line remain unchanged.
+`test-run inspect-startup NONCE` is read-only: no initialization, locking, repair,
+backend/process queries or writes. The shared API examples are
+[`tests/fixtures/startup_requests_v1.json`](../tests/fixtures/startup_requests_v1.json).
+
+Private storage is `.startup-requests/NONCE/` under the ordinary private Store
+root: publisher-owned 0700 directories, exclusive no-follow 0600 `.lock` and
+`request.json` files (regular files must have one link; directories need not).
+The stable noninheritable entry lock is held for the invocation, never replaced,
+reopened for writing or used as a peer lock. The protocol adds no graph lock.
+Its allocator hook follows entry-lock -> existing allocator-lock order, never the
+reverse. New parent/nonce entries are directory-fsynced; JSON uses exclusive
+temporary files, file fsync, atomic replace and containing-directory fsync.
+No nonce reuse, resume, GC, old-context adoption or manifest-schema change occurs.
+
+Request JSON has exactly `schema` (`idarsi.startup-request/v1`), `nonce`, `binding`,
+`generation`, `state`, `reason`. Binding is independently derived: exact current
+UID, canonical helper repository and `scripts/test-run`, canonical **sys.prefix**
+(not the resolved Python executable), canonical role, backend and scenario.
+The generation is helper-generated before allocation. States are
+`starting -> allocation_commit_started -> allocated`, or
+`starting -> failed_no_allocation`; reason is null except the latter's fixed
+`startup_failed`. The allocator sets in-memory uncertainty **before attempting**
+the commit-marker publication, which must succeed before any generation/workdir/
+manifest publication. Any failure from that attempt onward forbids a no-allocation
+terminal, even if the last readable record is still `starting`.
+
+Only synchronously attributed precommit failure after stack unwinding may publish
+`failed_no_allocation`, after fresh exact-generation ENOENT. A private matching
+`terminal.json` receipt is created only after terminal `request.json` directory
+fsync succeeds; inspection requires it. Visible terminal JSON with a missing,
+partial or invalid receipt is not absence authority. A complete receipt witnesses
+the **already successful terminal-request fsync** even before its own final fsync;
+if a crash loses that witness, later inspection fails closed. It does not assert
+that every final receipt syscall returned successfully. Preallocation may have written shared
+image-cache artifacts: the proof is **no run allocation**, not no filesystem work.
+Initialization/canonicalization failure before a durable journal remains unknown.
+
+Inspection returns the exact fixture's `idarsi.startup-inspection/v1` shape:
+request identity/state/reason plus `outcome` and `generation_absent`.
+`no_allocation` requires the valid terminal/receipt and fresh exact-generation
+directory ENOENT (`generation_absent:true`). A valid normal manifest with matching
+UUID/UID/role/backend/scenario yields `generation`, including recovery after a lost
+allocated-journal update. Valid nonterminals without a committed manifest yield
+`pending`. **Both generation and pending use `generation_absent:false`**; pending
+does not infer process death or safe release. A concurrent inspector may read an
+old complete `starting` record and then find the committed manifest: that is
+`generation`, not absence. An `allocated` record with a missing manifest, terminal/
+generation contradictions, unsafe entries, binding/schema mismatch, duplicate
+keys, nonfinite or over-64-KiB JSON, or uncertain absence yield nonzero inspection
+with no authority. ENOTDIR/EACCES/I/O errors never count as ENOENT.
+
+All paths are descriptor-relative and no-follow with pinned ownership/mode checks.
+Readers take no lock; old complete atomic snapshots may conservatively remain
+pending. Trusted cooperative same-UID publishers and local reliable flock/fsync
+filesystems remain assumptions, not a hostile-writer or network-filesystem
+durability claim. Receipts grant no resource cleanup authority. Existing NULL
+reservations, admission tokens and old generations without journals gain no new
+authority; there is no stderr/PID/adjacent-generation fallback. The later bounded
+native qualification below does not extend this protocol to historical journals
+or reservations.
+
+### Non-authoritative startup debug v1
+
+An invocation using `--startup-request` also keeps a best-effort in-memory trace
+and attempts one completion-time publication of private
+`.startup-requests/NONCE/debug.json`. This is **diagnostic only**. Failure to record,
+encode or persist it cannot change the original exit/exception, startup request,
+terminal witness or admission. An existing debug artifact is not replaced.
+Failure to import the optional diagnostic sink disables tracing only; core
+allocation/recovery imports and authenticity validation still fail closed.
+Legacy runs without a startup nonce create no debug artifact. There is no new GC,
+automatic forensic deletion, upload or automatic TUI debug RPC.
+
+`test-run inspect-startup-debug NONCE` explicitly reads the existing artifact.
+It creates/repairs nothing, takes no locks and performs no backend/process or
+authoritative-manifest inspection. Existing private no-follow/owner/mode/single-link
+file checks apply; binding/nonce/generation must match the validated startup request.
+Missing, unsafe, corrupt, mismatched or oversized data gives a nonzero result, not
+a successful object. Duplicate keys and all nonfinite numbers, including numeric
+overflow, refuse. The JSON artifact/output is at most **65,536 UTF-8 bytes**
+(the output budget includes its newline).
+
+The exact schema is `idarsi.startup-debug/v1`, `kind: diagnostic`, plus `nonce`,
+the existing seven-field `binding`, `generation`, `producer`, `first_failure`,
+`events`, `dropped_events`. No authority outcome or absence flag is added.
+The ring retains at most the last **32 events**; evictions increment the dropped
+counter. Sequence numbers start at 1 and increase, elapsed milliseconds are
+monotonic, and counters are non-boolean integers bounded by 2^31-1. The first
+observed `network_inventory_failed` or `startup_failed` event remains separately
+preserved even after ring eviction. Successful network retries do not set it.
+Missing events/first failure are not success, health, quiescence or absence proof.
+
+Only fixed event codes and exact allowlisted facts are retained: startup/discovery
+entry and completion, numbered network passes/retries/failures, commit attempt,
+manifest commit, identity emission, startup failure, completed no-allocation
+publication and receipt-publication failure. Stages and reason/error classes are
+finite enums selected at explicit code boundaries or by exception type, never
+parsed from error text. No stderr, exception text, environment, full argv, XML,
+raw image path or serialized code bytes are retained. Paths occur only in the
+existing binding. This is a parent-invocation trace, not complete worker history.
+
+Producer metadata has exact kind `loaded_code_subset`, Python implementation/
+version, `marshal.version`, serialization `marshal-code-v1`, and sorted unique
+`helper_startup` / `network_inventory` function entries. Their SHA256 values hash
+`marshal.dumps(function.__code__, marshal.version)` for the loaded startup wrapper
+and `libvirt_networks`, cached process-locally when available. Only hashes persist.
+This interpreter-specific **partial loaded-code subset** is not Git/disk HEAD
+provenance, repository attestation, a full dependency/tool identity or release pin.
+It adds no authority to either the trace or an existing NULL reservation.
+
+### Combined startup qualification and remaining gaps
+
+The tester reported the shared aggregate **885 tests, PASS, two expected
+skips**, plus native canonical PostgreSQL/Patroni Next and firewall states Minimum
+campaigns 377/378 and one authorized confirmation pair 380/381. Each completed
+sealed create/destroy cleanup with zero workers, no campaign domains/networks/
+writable overlays and zero pending cleanup; fresh admission had
+`operations:{}` and `blocked:false`. The shared source was base
+`bda2bc4eba3c71f195370489dc99ce50329ef1b8` **plus pending changes**, and TUI base
+`90c16c5` **plus pending changes**, not clean-HEAD qualification. Original role
+images/configurations/bindings/security/hash settings and unrelated manifests/
+source bytes were preserved; so were the firewall role's pre-existing user changes.
+
+Disposable negative campaign 379 refused canonical validation before allocation
+(`walk`, depth 2, `mode`), preserving policy exit 3 and the expected supervisor
+exit 1 / FAIL. An exact fresh terminal witness and real-EOF inspection proved
+generation absence and automatically settled only that operation without force.
+No generation, backend resources or manifest change occurred.
+`cleanup_confirmed:false` correctly distinguished no allocation from cleanup.
+The separate old NULL reservation required the supported explicitly approved
+force path before the pair; neither this result nor diagnostic output grants
+general historical-release authority. Its risk receipt is private.
+
+Actual debug CLI evidence retained the first failure and matched producer hashes
+to loaded function code objects, not disk/Git provenance. These are headless
+results, not GUI visual acceptance. Simultaneous running of two actual test VMs
+remains **unproven** despite two pairs, 142 observations and supervisor overlap:
+firewall guest activity preceded PostgreSQL guest activity; no third pair was run.
+Read-only timing analysis established asymmetric pre-guest readiness and identified
+no global VM-lifetime serialization. The exact division among image hashing,
+offline customization and lock wait was not captured; this does not diagnose a
+single cause for the gap or establish fixed parallel guest execution.
+Native inventory used attempt 1 only; synthetic tests, not these native runs,
+exercise churn/retry branches. Firewall states idempotence skipped destructive
+transitions and is not whole-role idempotence; PostgreSQL's actual second run
+reported `changed=0`. See the
+[qualification record](../TESTING.md#combined-discovery-startup-and-debug-qualification)
+for separate TUI check counts and status-source latency.
+
 Libvirt NAT is **not a security boundary**. Guests can reach the host and
 other routable networks; this tool is collision isolation, not sandboxing
 untrusted code. Role playbooks and scenario configuration remain trusted.

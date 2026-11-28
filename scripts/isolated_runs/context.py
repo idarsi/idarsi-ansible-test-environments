@@ -112,8 +112,14 @@ def resolved(args: argparse.Namespace, store: Store, *, existing_config=None, _e
         if os.environ.get(key) and Path(os.environ[key]).resolve() != expected:
             raise RunError("Molecule project/scenario directory binding mismatch")
     from .diagnostics import DIGEST, require_capability
+    from .startup_requests import CAPABILITY as STARTUP_CAPABILITY
 
     require_capability()
+    if not sys.prefix or not Path(sys.prefix).is_absolute():
+        raise RunError("Startup capability requires an absolute controller prefix")
+    controller_prefix = Path(sys.prefix).resolve(strict=True)
+    if not controller_prefix.is_dir():
+        raise RunError("Startup capability requires a controller prefix directory")
 
     result = {
         "schema": SCHEMA, "mode": "direct", "role": str(role),
@@ -123,6 +129,8 @@ def resolved(args: argparse.Namespace, store: Store, *, existing_config=None, _e
         "lifecycle_modes": ["direct", "supervised"], "effective_config_validated": True,
         "failure_diagnostics": ["failure_diagnostics:v1"],
         "failure_diagnostics_profiles": {"systemd-failed-v1": DIGEST},
+        "startup_requests": [STARTUP_CAPABILITY],
+        "controller_prefix": str(controller_prefix),
     }
     if args.backend == "kvm":
         result.update(

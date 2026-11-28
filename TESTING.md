@@ -39,6 +39,146 @@ establish and fix a framing vulnerability, not a retrospective payload diagnosis
 Failed-create producing-source profiles still authenticate the original frozen
 bytes; this backport neither refreshes their hashes nor executes their snapshots.
 
+## Read-only libvirt network inventory races
+
+With the approved existing controller activated:
+
+```bash
+TMPDIR=/tmp/opencode python -B -m unittest discover -s tests -p 'test_isolated_network_inventory.py' -q
+TMPDIR=/tmp/opencode python -B -m unittest discover -s tests -p 'test_isolated_network.py' -q
+TMPDIR=/tmp/opencode python -B -m unittest discover -s tests -p 'test_isolated_recovery_security.py' -q
+```
+
+Synthetic list/dump interleavings cover a peer deletion between UUID listing and
+definition read, exact structured C-locale not-found plus independent absence
+confirmation, whole-pass discard/restart, additions/deletions across A/B and finite
+churn/deadline exhaustion before any run UUID/manifest is published. Negative
+cases retain fatal authentication, connection, timeout, missing-tool, unrelated/
+localized/wrong-UUID errors, failed confirmations and malformed UUID/XML identity/
+addressing. Every retry remains endpoint-bound; inherited client environment,
+per-subprocess remaining-time caps and nested binding-probe deadlines are checked.
+Two synthetic managed reservations remain disjoint under the existing allocator
+lock. No backend, VM, actual admission, source image or host settings are touched.
+
+The restricted-runner fixture keeps its existing authenticated argv-only grammar:
+one complete A/dump/B pass, opaque errors and set churn fatal, no added retry or
+claimed internal timeout resizing. Its ordinary mock XML gains the required name
+and final set observation; frozen recovery source hashes are not refreshed.
+See the [discovery contract and limits](docs/isolated-test-runs.md#prerequisites-and-scope).
+
+The reported native campaign 375 failed before allocation when a listed network
+disappeared while peer campaign 376 completed cleanup. These deterministic
+fixtures target that list/dump race; they are not a new native qualification or
+proof of atomic host inventory. These discovery checks grant no startup receipt or
+authority over the existing NULL TUI reservation/admission. Any release still requires
+separate supported authority; no automatic stderr parsing/adoption is added.
+
+## Prospective startup request receipts v1
+
+```bash
+TMPDIR=/tmp/opencode python -B -m unittest discover -s tests -p 'test_isolated_startup_requests.py' -q
+```
+
+Disposable private stores and synthetic failures exercise the outer wrapper before
+decorated validation, precommit source/discovery refusal, marker-before-publication
+ordering, mkdir/file-fsync/replace/directory-fsync/manifest uncertainty, exact
+generation recovery after a lost allocated update, and no false no-allocation
+after any commit-marker attempt. Terminal inspection requires the matching
+post-directory-fsync receipt and fresh exact-generation absence. Replay, unsafe
+file/parent modes, foreign ownership, symlinks/hardlinks, duplicate/nonfinite or
+oversized JSON, binding/manifest mismatch and contradictory terminal state refuse.
+Read-only inspection takes no locks and creates/repairs nothing. Event-driven
+concurrent reads can see old complete pending snapshots or the exact generation;
+separate nonce entry locks coexist, while reservations use the existing allocator.
+The stable lock descriptor is noninheritable, including a tiny Python child check.
+
+The cross-repository API fixture is
+[`tests/fixtures/startup_requests_v1.json`](tests/fixtures/startup_requests_v1.json).
+It freezes request/inspection schemas and all three outcomes. In particular,
+pending has `generation_absent:false`, including a stopped helper; no process-death
+or adjacent-generation inference is accepted. The capability and legacy no-nonce
+dispatch/first Run ID line are covered. Existing manifest schemas/cleanup ownership
+and frozen recovery source profiles are not upgraded.
+
+These unit fixtures alone are not native supervisor/TUI admission-release
+qualification. The previous 828-test Root A result predates this opt-in feature;
+do not reuse it as Root B evidence. Later tester-owned qualification is recorded
+[below](#combined-discovery-startup-and-debug-qualification).
+
+## Non-authoritative startup trace checks
+
+```bash
+TMPDIR=/tmp/opencode python -B -m unittest discover -s tests -p 'test_isolated_startup_trace.py' -q
+```
+
+Temporary private stores and synthetic inventory interleavings cover the exact
+debug schema/facts, 32-event ring and immutable first failure, UTF-8 byte budgets,
+producer code-object hashing/caching without disk/Git attestation, read-only manual
+inspection, strict corrupt/nonfinite/oversized data refusal, unsafe files and
+request correlation. Injected trace/persistence faults leave the original result
+and authoritative startup receipt unchanged. Successful retries remain nonfailure
+events; command/schema/deadline/attempt-limit failures retain finite classifications.
+The Root A network inventory and Root B receipt tests remain independent authority
+regressions; their six-case API fixture is unchanged. No old frozen profile hash
+is refreshed. Later aggregate and native evidence is bounded as recorded below;
+the diagnostic itself grants no cleanup or admission authority.
+See the [non-authority contract](docs/isolated-test-runs.md#non-authoritative-startup-debug-v1).
+
+## Combined discovery, startup and debug qualification
+
+Tester-reported shared aggregate: **885 tests, PASS, two expected skips**.
+This supersedes the earlier failing 883-test aggregate; it is not a developer
+rerun. The qualified shared source was base
+`bda2bc4eba3c71f195370489dc99ce50329ef1b8` **plus the pending Root A+B+debug
+changes**, not clean HEAD or a subsequently committed tree. The TUI source was
+base `90c16c5` **plus pending changes**; these results are not clean-HEAD claims.
+
+Native canonical-role campaigns 377 (PostgreSQL/Patroni, Next) and 378 (firewall
+states, Minimum) passed, followed by exactly one authorized confirmation pair,
+380 and 381 respectively. All four completed sealed create/destroy cleanup:
+zero workers, no remaining campaign domains, networks or writable overlays, and
+zero pending cleanup. Fresh admission was empty (`operations:{}`, `blocked:false`).
+The original role images, configurations, bindings, security/hash settings and
+unrelated manifests/source bytes were unchanged. PostgreSQL remained at `f7a244e`;
+the firewall role's pre-existing user-dirty changes were preserved.
+
+Negative campaign 379 used a disposable private fixture and failed canonical
+validation before allocation: phase `walk`, depth 2, field `mode`. The expected
+supervisor result was exit 1 / FAIL; policy exit 3 was preserved. Its fresh exact
+nonce had a terminal witness and `generation_absent:true`; real-EOF inspection
+settled and automatically removed only its own operation, without force. It
+created no generation/backend resources and changed no manifest.
+`cleanup_confirmed:false` was correct: **no allocation is not cleaned**.
+Separately, the pre-existing NULL reservation was handled before the pair only
+through the supported, explicitly approved force path; its risk receipt remains
+private. This is not automatic historical-reservation settlement authority.
+
+Actual diagnostic CLI inspection preserved the first failure, and the producer
+function hashes matched the loaded code objects. All status sources completed,
+with reported maximum latency **11.71 ms**. Cross-repository TUI evidence is
+headless: the prior 745-test/seven-skip result was superseded for affected paths by
+266 tests plus one additional test, all seven previously covered fixtures,
+two OS-pipe tests and six cross-repository tests passing. These are separate
+results, **not an arithmetically combined full-suite count**.
+
+Qualification limits:
+
+- Simultaneous running of both actual test VMs is **not proven**, despite 142
+  observations, two pairs and supervisor overlap. Firewall guest activity was
+  earlier and PostgreSQL guest activity later; no third pair was run.
+  Read-only timing analysis established asymmetric pre-guest readiness, not a
+  diagnosed global VM-lifetime mutex. PostgreSQL had collection downloads,
+  initial destroy/syntax checks and base-image hashing, copied-image verification
+  and offline customization before VM creation. The exact split among hashing,
+  customization and lock wait was not captured; do not attribute the whole gap
+  to any one step or claim parallel guest execution was fixed.
+- Native inventory observed only attempt 1. Churn/retry branches are proven by
+  synthetic tests, not natively exercised by these campaigns.
+- The firewall states lifecycle's idempotence action passed but skipped
+  destructive transitions; this is **not whole-role idempotence**. PostgreSQL's
+  actual second run reported `changed=0`.
+- Headless execution is **not an actual GUI visual test**.
+
 ## Managed ISO base-cache checks
 
 With the existing approved current controller activated:

@@ -267,6 +267,11 @@ def lifecycle(store: Store, action: str, run_id: str) -> None:
 
 @managed_owned.generation
 def run(args, store: Store) -> int:
+    from .startup_requests import current as startup_current
+    from .state import startup_diagnostics
+    trace = startup_diagnostics()
+
+    trace.stage("validation")
     role = Path(args.role).resolve(strict=True)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", args.scenario):
         raise RunError("Invalid scenario name")
@@ -282,6 +287,7 @@ def run(args, store: Store) -> int:
     environment = managed_environment()
     config = parse_configuration(role, args.scenario, environment)
     original_platforms = config.get("platforms")
+    trace.stage("source")
     config["platforms"] = validate_platforms(
         args.backend, config.get("platforms"), role / "molecule" / args.scenario,
         cache_mode=base_image_mode(config) if args.backend == "kvm" else None,
@@ -294,6 +300,7 @@ def run(args, store: Store) -> int:
         # Bound local provenance reads before allocating any resources/lease,
         # rather than extending the pre-handler allocated-supervisor window.
         diagnostic_source = diagnostics.source_identity(role)
+    trace.stage("discovery")
     context = {"podman": podman_context(), "libvirt": "qemu:///system"}
     raw_import_paths = {}
     if args.backend == "kvm":
@@ -304,6 +311,7 @@ def run(args, store: Store) -> int:
                     source = role / "molecule" / args.scenario / source
                 raw_import_paths[original["name"]] = str(source)
     if args.backend == "kvm" and any(item.get("_base_binding") or item.get("image_path") for item in config["platforms"]):
+        trace.stage("source")
         from .storage import Storage
 
         storage = Storage()
@@ -331,13 +339,17 @@ def run(args, store: Store) -> int:
         with managed_owned.transport(binding, storage):
             data = store.allocate(
                 args.backend, context, discover, role, args.scenario, managed_cache_owned=binding,
+                _startup=startup_current(),
             )
     else:
-        data = store.allocate(args.backend, context, discover, role, args.scenario)
+        data = store.allocate(args.backend, context, discover, role, args.scenario, _startup=startup_current())
     run_id = data["id"]
+    trace.stage("identity")
     # Public control identity: first stdout line, flushed before ANY worker.
     # Consumers latch it once; later worker output must never replace it.
     print("Run ID: " + run_id, flush=True)
+    trace.emit("identity_emitted")
+    trace.stage("execution")
     directory = store.directory(run_id)
     with lock(directory / ".supervisor.lock", blocking=False):
         # Recovery may have acquired this lock immediately after allocation.
@@ -455,6 +467,9 @@ def main(argv=None) -> int:
     start = commands.add_parser("run", help="Run the full Molecule test sequence")
     start.add_argument("--backend", choices=("kvm", "podman"), required=True)
     start.add_argument("--scenario", required=True)
+    start.add_argument("--startup-request", help="Optional fresh 32-lowercase-hex startup receipt nonce")
+    commands.add_parser("inspect-startup", help="Read-only exact startup receipt inspection").add_argument("nonce")
+    commands.add_parser("inspect-startup-debug", help="Read-only non-authoritative startup diagnostics").add_argument("nonce")
     start.add_argument(
         "--failure-diagnostics", action="store_true",
         help=("Opt in to systemd-failed-v1 before supervisor resource deletion. "
@@ -495,6 +510,26 @@ def main(argv=None) -> int:
     diagnostic.add_argument("attempt")
     args = parser.parse_args(argv)
     os.umask(0o077)
+    if args.command in ("inspect-startup", "inspect-startup-debug"):
+        from . import startup_requests
+
+        try:
+            inspect = startup_requests.inspect
+            if args.command == "inspect-startup-debug":
+                from .startup_trace import inspect
+            result = inspect(Store.open_existing(), args.nonce)
+            if args.command == "inspect-startup-debug":
+                text = json.dumps(result, sort_keys=True, ensure_ascii=False)
+                if len(text.encode("utf-8")) + 1 > startup_requests.LIMIT:
+                    raise RunError("startup_debug_output_oversized")
+                print(text)
+            else:
+                print(json.dumps(result, sort_keys=True))
+            return 0
+        except (RunError, OSError, ValueError, KeyError, TypeError):
+            print("test-run: startup " + ("debug" if args.command == "inspect-startup-debug" else "inspection")
+                  + " unavailable", file=sys.stderr)
+            return 1
     if args.command == "recover-destroy":
         from . import recovery
         from .recovery_host import canonical_uuid
@@ -535,6 +570,10 @@ def main(argv=None) -> int:
     try:
         store = Store()
         if args.command == "run":
+            if args.startup_request is not None:
+                from . import startup_requests
+
+                return startup_requests.run(args, store, run)
             return run(args, store)
         if args.command == "inspect":
             print(json.dumps(store.load(args.run_id), indent=2))

@@ -191,7 +191,7 @@ class RootToolTests(unittest.TestCase):
 
     def test_ordinary_inventory_default_still_uses_existing_command_policy(self):
         with patch.object(discovery, "command", side_effect=[
-            DOMAIN, "<network><uuid>" + DOMAIN + "</uuid></network>",
+            DOMAIN, "<network><name>fixture</name><uuid>" + DOMAIN + "</uuid></network>", DOMAIN,
         ]) as query:
             self.assertEqual(len(discovery.libvirt_networks()), 1)
         self.assertEqual(query.call_args_list[0].args[0], discovery.VIRSH + ["net-list", "--all", "--uuid"])

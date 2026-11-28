@@ -1,0 +1,129 @@
+{
+  "capabilities": {"startup_requests": ["startup_requests:v1"]},
+  "request": {
+    "schema": "idarsi.startup-request/v1",
+    "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "binding": {
+      "uid": 1000,
+      "repository": "/fixture/helper",
+      "helper": "/fixture/helper/scripts/test-run",
+      "controller_prefix": "/fixture/controller",
+      "role": "/fixture/role",
+      "backend": "kvm",
+      "scenario": "kvm-fixture"
+    },
+    "generation": "11111111-1111-4111-8111-111111111111",
+    "state": "starting",
+    "reason": null
+  },
+  "inspections": [
+    {
+      "schema": "idarsi.startup-inspection/v1",
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "binding": {
+        "uid": 1000,
+        "repository": "/fixture/helper",
+        "helper": "/fixture/helper/scripts/test-run",
+        "controller_prefix": "/fixture/controller",
+        "role": "/fixture/role",
+        "backend": "kvm",
+        "scenario": "kvm-fixture"
+      },
+      "generation": "11111111-1111-4111-8111-111111111111",
+      "state": "starting",
+      "reason": null,
+      "outcome": "pending",
+      "generation_absent": false
+    },
+    {
+      "schema": "idarsi.startup-inspection/v1",
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "binding": {
+        "uid": 1000,
+        "repository": "/fixture/helper",
+        "helper": "/fixture/helper/scripts/test-run",
+        "controller_prefix": "/fixture/controller",
+        "role": "/fixture/role",
+        "backend": "kvm",
+        "scenario": "kvm-fixture"
+      },
+      "generation": "11111111-1111-4111-8111-111111111111",
+      "state": "starting",
+      "reason": null,
+      "outcome": "generation",
+      "generation_absent": false
+    },
+    {
+      "schema": "idarsi.startup-inspection/v1",
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "binding": {
+        "uid": 1000,
+        "repository": "/fixture/helper",
+        "helper": "/fixture/helper/scripts/test-run",
+        "controller_prefix": "/fixture/controller",
+        "role": "/fixture/role",
+        "backend": "kvm",
+        "scenario": "kvm-fixture"
+      },
+      "generation": "11111111-1111-4111-8111-111111111111",
+      "state": "allocation_commit_started",
+      "reason": null,
+      "outcome": "pending",
+      "generation_absent": false
+    },
+    {
+      "schema": "idarsi.startup-inspection/v1",
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "binding": {
+        "uid": 1000,
+        "repository": "/fixture/helper",
+        "helper": "/fixture/helper/scripts/test-run",
+        "controller_prefix": "/fixture/controller",
+        "role": "/fixture/role",
+        "backend": "kvm",
+        "scenario": "kvm-fixture"
+      },
+      "generation": "11111111-1111-4111-8111-111111111111",
+      "state": "allocation_commit_started",
+      "reason": null,
+      "outcome": "generation",
+      "generation_absent": false
+    },
+    {
+      "schema": "idarsi.startup-inspection/v1",
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "binding": {
+        "uid": 1000,
+        "repository": "/fixture/helper",
+        "helper": "/fixture/helper/scripts/test-run",
+        "controller_prefix": "/fixture/controller",
+        "role": "/fixture/role",
+        "backend": "kvm",
+        "scenario": "kvm-fixture"
+      },
+      "generation": "11111111-1111-4111-8111-111111111111",
+      "state": "allocated",
+      "reason": null,
+      "outcome": "generation",
+      "generation_absent": false
+    },
+    {
+      "schema": "idarsi.startup-inspection/v1",
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "binding": {
+        "uid": 1000,
+        "repository": "/fixture/helper",
+        "helper": "/fixture/helper/scripts/test-run",
+        "controller_prefix": "/fixture/controller",
+        "role": "/fixture/role",
+        "backend": "kvm",
+        "scenario": "kvm-fixture"
+      },
+      "generation": "11111111-1111-4111-8111-111111111111",
+      "state": "failed_no_allocation",
+      "reason": "startup_failed",
+      "outcome": "no_allocation",
+      "generation_absent": true
+    }
+  ]
+}
