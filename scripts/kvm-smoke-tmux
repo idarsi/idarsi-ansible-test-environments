@@ -30,12 +30,33 @@ source_value=
 if [[ -n "$iso_arg" ]]; then
   [[ -f "$iso_arg" && -r "$iso_arg" ]] || { printf 'Readable ISO file required: %s\n' "$iso_arg" >&2; exit 1; }
   source_value=$(realpath "$iso_arg")
-elif [[ "$scenario" == rocky10 ]]; then
-  source_value=${IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10:-}
-  if [[ -z "$source_value" && -r "$repo_root/.kvm-install-source-rocky10" ]]; then
-    IFS= read -r source_value <"$repo_root/.kvm-install-source-rocky10" || true
+else
+  case "$scenario" in
+    rocky10)
+      source_export=IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10
+      source_file=.kvm-install-source-rocky10
+      ;;
+    fedora44)
+      source_export=IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44
+      source_file=.kvm-install-source-fedora44
+      ;;
+    fedora45)
+      source_export=IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45
+      source_file=.kvm-install-source-fedora45
+      ;;
+  esac
+  source_value=${!source_export:-}
+  if [[ -z "$source_value" && -r "$repo_root/$source_file" ]]; then
+    IFS= read -r source_value <"$repo_root/$source_file" || true
   fi
-  [[ -n "$source_value" ]] || source_value=base-only:rocky10
+  if [[ -z "$source_value" && "$scenario" != rocky10 ]]; then
+    printf 'No ISO source configured for %s. Supply an ISO or set %s / %s.\n' \
+      "$scenario" "$source_export" "$source_file" >&2
+    exit 1
+  fi
+  if [[ "$scenario" == rocky10 && -z "$source_value" ]]; then
+    source_value=base-only:rocky10
+  fi
 fi
 iso=
 if [[ "$source_value" != base-only:* && -n "$source_value" ]]; then

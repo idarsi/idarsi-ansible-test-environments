@@ -190,22 +190,25 @@ molecule test -s kvm-smoke
 
 Replace the example path with an ISO that already exists on the host, or run
 `install.sh kvm` and accept the Rocky 10 Minimal image download.
-The smoke scenario defaults to Rocky Linux 10. Fedora 43 and 44 guests are
-historical tested configurations; Fedora 45 has a dedicated diagnostic
-scenario, but its guest installation and role behavior are not yet verified.
+The smoke scenario defaults to Rocky Linux 10. Fedora 44 and 45 can also be
+selected explicitly for their corresponding KVM smoke scenarios.
 
 To run the smoke test with verbose output and watch the guest's serial console
 at the same time, use the tmux wrapper:
 
 ```bash
-./verify-install-kvm.sh [/path/to/Rocky-10-x86_64-dvd.iso]
+./verify-install-kvm.sh [rocky10|fedora44|fedora45] [/path/to/install.iso]
 ```
 
-The ISO argument is optional. When omitted, the wrapper uses
+The platform defaults to `rocky10`; the ISO argument is optional and follows
+the platform when one is specified. When omitted
+for Rocky 10, the wrapper uses
 `IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10`, then the saved
 `.kvm-install-source-rocky10` value. If neither is configured, it selects
 `base-only:rocky10` to use an existing cached base image; if no cache exists,
 configure an ISO using the argument or either source setting.
+For backward compatibility, a single ISO path may still be supplied without a
+platform, and it selects Rocky 10.
 
 The upper pane runs `molecule --debug test -s kvm-smoke` with Ansible verbosity
 set to level 3; the lower pane waits for the new smoke-test guest and attaches
@@ -233,13 +236,13 @@ never modified or removed. Do not combine `image_path` with a nonempty
 `install_source`. This import path is opt-in/manual; it does not replace ISO
 installation coverage.
 
-For a diagnostic Fedora 44 installation, use the dedicated scenario and
-wrapper (the ISO path is passed explicitly, without relying on activation-hook
-state):
+For a diagnostic Fedora 44 installation, select its scenario through the
+shared wrapper (the ISO path is passed explicitly, without relying on
+activation-hook state):
 
 ```bash
 source .venv/ansible-current/bin/activate
-./verify-install-fedora44-kvm.sh "$(cat .kvm-install-source-fedora44)"
+./verify-install-kvm.sh fedora44 "$(cat .kvm-install-source-fedora44)"
 ```
 
 Use the official Fedora Server DVD x86_64 ISO named
@@ -260,19 +263,19 @@ requires a readable local ISO, and the scenario verifies Fedora 44 and
 enforcing SELinux.
 
 Fedora 45 follows the same manual smoke flow with
-`./verify-install-fedora45-kvm.sh "$(cat .kvm-install-source-fedora45)"`,
+`./verify-install-kvm.sh fedora45 "$(cat .kvm-install-source-fedora45)"`,
 the `molecule/kvm-smoke-fedora45` scenario and
 `examples/molecule-kvm/fedora-45.ks.tmpl`. Use the official Fedora Server DVD
 x86_64 ISO named `Fedora-Server-dvd-x86_64-45-*.iso`, and verify its published
 checksum/signature before use. The Fedora 45 scenario verifies version 45 and
 enforcing SELinux, and disables base-image reuse.
 
-For Fedora 45, use the corresponding wrapper and official Fedora Server DVD
-x86_64 ISO named `Fedora-Server-dvd-x86_64-45-*.iso`:
+For Fedora 45, use the shared wrapper and official Fedora Server DVD x86_64
+ISO named `Fedora-Server-dvd-x86_64-45-*.iso`:
 
 ```bash
 source .venv/ansible-current/bin/activate
-./verify-install-fedora45-kvm.sh /path/to/Fedora-Server-dvd-x86_64-45-1.1.iso
+./verify-install-kvm.sh fedora45 /path/to/Fedora-Server-dvd-x86_64-45-1.1.iso
 ```
 
 This is the manual verification path for `molecule/kvm-smoke-fedora45`, using

@@ -17,6 +17,7 @@ chmod +x "$tmp/fixture/.venv/ansible-current/bin/molecule"
 touch "$tmp/Rocky-10.iso" "$tmp/Fedora-Server-dvd-x86_64-44-1.2.iso"
 touch "$tmp/Fedora-Server-dvd-x86_64-45-1.2.iso"
 touch "$tmp/configured-rocky.iso" "$tmp/override-rocky.iso"
+touch "$tmp/Fedora-Server-dvd-x86_64-44-2.0.iso" "$tmp/Fedora-Server-dvd-x86_64-45-2.0.iso"
 cat >"$tmp/bin/virsh" <<'EOF'
 #!/usr/bin/env bash
 if [[ $* == *' list --all --name' ]]; then exit 0; fi
@@ -65,6 +66,42 @@ command=$(grep '^export PATH=' "$TMUX_CAPTURE" | head -n1)
 IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10="$tmp/configured-rocky.iso" "$launcher" ansible-current "$tmp/override-rocky.iso" >/dev/null
 command=$(grep '^export PATH=' "$TMUX_CAPTURE" | head -n1)
 [[ $command == *"IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10=$(printf '%q' "$(realpath "$tmp/override-rocky.iso")")"* ]]
+for platform in fedora44 fedora45; do
+  case $platform in
+    fedora44)
+      source_var=IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44
+      source_file=.kvm-install-source-fedora44
+      env_iso="$tmp/Fedora-Server-dvd-x86_64-44-2.0.iso"
+      saved_iso="$tmp/Fedora-Server-dvd-x86_64-44-1.2.iso"
+      ;;
+    fedora45)
+      source_var=IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45
+      source_file=.kvm-install-source-fedora45
+      env_iso="$tmp/Fedora-Server-dvd-x86_64-45-2.0.iso"
+      saved_iso="$tmp/Fedora-Server-dvd-x86_64-45-1.2.iso"
+      ;;
+  esac
+  printf '%s\n' "$saved_iso" >"$tmp/fixture/$source_file"
+  : >"$TMUX_CAPTURE"
+  env "$source_var=$env_iso" "$launcher" ansible-current "$platform" >/dev/null
+  command=$(grep '^export PATH=' "$TMUX_CAPTURE" | head -n1)
+  [[ $command == *"$source_var=$(printf '%q' "$(realpath "$env_iso")")"* ]]
+
+  : >"$TMUX_CAPTURE"
+  env -u "$source_var" "$launcher" ansible-current "$platform" >/dev/null
+  command=$(grep '^export PATH=' "$TMUX_CAPTURE" | head -n1)
+  [[ $command == *"$source_var=$(printf '%q' "$(realpath "$saved_iso")")"* ]]
+  rm "$tmp/fixture/$source_file"
+
+  : >"$TMUX_CAPTURE"
+  if env -u "$source_var" "$launcher" ansible-current "$platform" >"$tmp/missing-$platform.log" 2>&1; then
+    printf 'Missing Fedora source was accepted for %s.\n' "$platform" >&2
+    exit 1
+  fi
+  grep -q "No ISO source configured for $platform" "$tmp/missing-$platform.log"
+  grep -q "$source_var" "$tmp/missing-$platform.log"
+  [[ ! -s "$TMUX_CAPTURE" ]]
+done
 : >"$TMUX_CAPTURE"
 rm "$tmp/fixture/.kvm-install-source-rocky10"
 env -u IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10 "$launcher" ansible-current >/dev/null
