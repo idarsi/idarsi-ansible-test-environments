@@ -1,0 +1,463 @@
+{
+  "schema": "idarsi.progress-context-fixtures/v1",
+  "allowed_actions": [
+    "check",
+    "cleanup",
+    "converge",
+    "create",
+    "dependency",
+    "destroy",
+    "idempotence",
+    "prepare",
+    "side_effect",
+    "syntax",
+    "verify"
+  ],
+  "valid": [
+    {
+      "name": "normal_converge",
+      "registry": {
+        "version": 1,
+        "execution_token": "11111111111111111111111111111111",
+        "helper_uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "scope_id": "22222222222222222222222222222222",
+        "sequence": 4,
+        "state": "active",
+        "actions": [
+          "dependency",
+          "cleanup",
+          "destroy",
+          "syntax",
+          "create",
+          "prepare",
+          "converge",
+          "idempotence",
+          "side_effect",
+          "verify",
+          "cleanup",
+          "destroy"
+        ],
+        "current": {
+          "kind": "normal",
+          "action": "converge",
+          "index": 7,
+          "state": "active"
+        },
+        "invocations": [
+          {
+            "slot": 1,
+            "invocation_id": "33333333333333333333333333333333",
+            "occurrence": 7,
+            "kind": "normal",
+            "state": "active"
+          }
+        ]
+      }
+    },
+    {
+      "name": "multiple_invocations_same_occurrence",
+      "registry": {
+        "version": 1,
+        "execution_token": "11111111111111111111111111111111",
+        "helper_uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "scope_id": "22222222222222222222222222222222",
+        "sequence": 6,
+        "state": "active",
+        "actions": [
+          "dependency",
+          "cleanup",
+          "destroy",
+          "syntax",
+          "create",
+          "prepare",
+          "converge",
+          "idempotence",
+          "side_effect",
+          "verify",
+          "cleanup",
+          "destroy"
+        ],
+        "current": {
+          "kind": "normal",
+          "action": "converge",
+          "index": 7,
+          "state": "active"
+        },
+        "invocations": [
+          {
+            "slot": 1,
+            "invocation_id": "33333333333333333333333333333333",
+            "occurrence": 7,
+            "kind": "normal",
+            "state": "returned"
+          },
+          {
+            "slot": 2,
+            "invocation_id": "44444444444444444444444444444444",
+            "occurrence": 7,
+            "kind": "normal",
+            "state": "active"
+          }
+        ]
+      }
+    },
+    {
+      "name": "idempotence",
+      "registry": {
+        "version": 1,
+        "execution_token": "11111111111111111111111111111111",
+        "helper_uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "scope_id": "22222222222222222222222222222222",
+        "sequence": 8,
+        "state": "active",
+        "actions": [
+          "dependency",
+          "cleanup",
+          "destroy",
+          "syntax",
+          "create",
+          "prepare",
+          "converge",
+          "idempotence",
+          "side_effect",
+          "verify",
+          "cleanup",
+          "destroy"
+        ],
+        "current": {
+          "kind": "normal",
+          "action": "idempotence",
+          "index": 8,
+          "state": "active"
+        },
+        "invocations": [
+          {
+            "slot": 1,
+            "invocation_id": "33333333333333333333333333333333",
+            "occurrence": 7,
+            "kind": "normal",
+            "state": "returned"
+          },
+          {
+            "slot": 2,
+            "invocation_id": "44444444444444444444444444444444",
+            "occurrence": 8,
+            "kind": "normal",
+            "state": "active"
+          }
+        ]
+      }
+    },
+    {
+      "name": "failure_cleanup_destroy",
+      "registry": {
+        "version": 1,
+        "execution_token": "11111111111111111111111111111111",
+        "helper_uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "scope_id": "22222222222222222222222222222222",
+        "sequence": 9,
+        "state": "active",
+        "actions": [
+          "dependency",
+          "cleanup",
+          "destroy",
+          "syntax",
+          "create",
+          "prepare",
+          "converge",
+          "idempotence",
+          "side_effect",
+          "verify",
+          "cleanup",
+          "destroy"
+        ],
+        "current": {
+          "kind": "cleanup",
+          "action": "destroy",
+          "index": null,
+          "state": "active"
+        },
+        "invocations": [
+          {
+            "slot": 1,
+            "invocation_id": "33333333333333333333333333333333",
+            "occurrence": 7,
+            "kind": "normal",
+            "state": "raised"
+          },
+          {
+            "slot": 2,
+            "invocation_id": "44444444444444444444444444444444",
+            "occurrence": null,
+            "kind": "cleanup",
+            "state": "active"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown",
+      "registry": {
+        "version": 1,
+        "execution_token": "11111111111111111111111111111111",
+        "helper_uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "scope_id": "22222222222222222222222222222222",
+        "sequence": 10,
+        "state": "unknown",
+        "actions": [
+          "dependency",
+          "cleanup",
+          "destroy",
+          "syntax",
+          "create",
+          "prepare",
+          "converge",
+          "idempotence",
+          "side_effect",
+          "verify",
+          "cleanup",
+          "destroy"
+        ],
+        "current": {
+          "kind": "unknown",
+          "action": null,
+          "index": null,
+          "state": "returned"
+        },
+        "invocations": [
+          {
+            "slot": 1,
+            "invocation_id": "33333333333333333333333333333333",
+            "occurrence": 7,
+            "kind": "normal",
+            "state": "raised"
+          }
+        ]
+      }
+    },
+    {
+      "name": "finished",
+      "registry": {
+        "version": 1,
+        "execution_token": "11111111111111111111111111111111",
+        "helper_uuid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "scope_id": "22222222222222222222222222222222",
+        "sequence": 11,
+        "state": "finished",
+        "actions": [
+          "dependency",
+          "cleanup",
+          "destroy",
+          "syntax",
+          "create",
+          "prepare",
+          "converge",
+          "idempotence",
+          "side_effect",
+          "verify",
+          "cleanup",
+          "destroy"
+        ],
+        "current": null,
+        "invocations": [
+          {
+            "slot": 1,
+            "invocation_id": "33333333333333333333333333333333",
+            "occurrence": 7,
+            "kind": "normal",
+            "state": "raised"
+          },
+          {
+            "slot": 2,
+            "invocation_id": "44444444444444444444444444444444",
+            "occurrence": null,
+            "kind": "cleanup",
+            "state": "returned"
+          }
+        ]
+      }
+    }
+  ],
+  "reject": [
+    {
+      "name": "wrong_execution",
+      "base": "normal_converge",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/execution_token",
+          "value": "55555555555555555555555555555555"
+        }
+      ]
+    },
+    {
+      "name": "wrong_helper",
+      "base": "normal_converge",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/helper_uuid",
+          "value": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        }
+      ]
+    },
+    {
+      "name": "wrong_scope",
+      "base": "normal_converge",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/scope_id",
+          "value": "55555555555555555555555555555555"
+        }
+      ]
+    },
+    {
+      "name": "duplicate_slot",
+      "base": "multiple_invocations_same_occurrence",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/invocations/1/slot",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "duplicate_invocation_token",
+      "base": "multiple_invocations_same_occurrence",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/invocations/1/invocation_id",
+          "value": "33333333333333333333333333333333"
+        }
+      ]
+    },
+    {
+      "name": "sequence_regression",
+      "base": "normal_converge",
+      "previous": "normal_converge",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sequence",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "name": "action_mismatch",
+      "base": "normal_converge",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/current/action",
+          "value": "idempotence"
+        }
+      ]
+    },
+    {
+      "name": "slot_zero",
+      "base": "normal_converge",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/invocations/0/slot",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "unknown_key",
+      "base": "normal_converge",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/extra",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "action_capacity_overflow",
+      "base": "normal_converge",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/actions",
+          "value": [
+            "dependency",
+            "cleanup",
+            "destroy",
+            "syntax",
+            "create",
+            "prepare",
+            "converge",
+            "idempotence",
+            "side_effect",
+            "verify",
+            "cleanup",
+            "destroy",
+            "dependency",
+            "cleanup",
+            "destroy",
+            "syntax",
+            "create",
+            "prepare",
+            "converge",
+            "idempotence",
+            "side_effect",
+            "verify",
+            "cleanup",
+            "destroy",
+            "dependency",
+            "cleanup",
+            "destroy",
+            "syntax",
+            "create",
+            "prepare",
+            "converge",
+            "idempotence",
+            "verify"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "slot_capacity_overflow",
+      "base": "normal_converge",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/invocations/0/slot",
+          "value": 64
+        }
+      ]
+    },
+    {
+      "name": "unknown_cannot_revive",
+      "base": "normal_converge",
+      "previous": "unknown",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sequence",
+          "value": 12
+        }
+      ]
+    },
+    {
+      "name": "finished_cannot_revive",
+      "base": "normal_converge",
+      "previous": "finished",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/sequence",
+          "value": 12
+        }
+      ]
+    }
+  ]
+}

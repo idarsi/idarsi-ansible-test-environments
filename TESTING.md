@@ -179,6 +179,96 @@ Qualification limits:
   actual second run reported `changed=0`.
 - Headless execution is **not an actual GUI visual test**.
 
+## Optional Molecule action/invocation progress bridge
+
+```bash
+TMPDIR=/tmp/opencode python -B -m unittest discover -s tests -p 'test_isolated_progress_bridge.py' -q
+```
+
+These cheap tests use mock Molecule calls and the installed Ansible config API
+against disposable configuration fixtures. They cover the frozen
+[`progress_context_v1.json`](tests/fixtures/progress_context_v1.json) registry
+vectors, strict bounded JSON, private channel safety, parent-assigned slots,
+repeated/skipped action occurrences, multiple playbooks in one occurrence,
+failure cleanup outside the normal plan, nested/concurrent-context refusal,
+capacity exhaustion, environment/configuration preservation, and restoration
+after diagnostic or execution exceptions. Both qualified Molecule API shapes
+and ordinary fallback use synthetic modules. Real config-API checks cover fresh
+effective `ANSIBLE_HOME`, templated default paths, INI/env precedence, custom
+paths, modern tagged values, plain-value normalization and process-state
+restoration. No installed Molecule CLI or Ansible execution/controller matrix is
+run by these tests. Python 3.9 grammar checks
+are not actual Minimum controller qualification.
+
+The bridge is internal, optional, version-gated diagnostic instrumentation, not
+a public cross-version Molecule hook or execution/cleanup authority. Default
+managed argv stays exactly `molecule test --scenario-name SCENARIO`. The opt-in
+entry is invoked by the approved controller's lexical `bin/python3`, not its
+system-interpreter symlink target. Invalid opt-in or an unknown version/API shape
+keeps ordinary **managed** execution, with unknown telemetry, never direct-mode
+fallback. The existing journal/start gate, first Run ID and cleanup path remain.
+Callback V1 still carries an empty phase and null whole-phase estimate; only the
+parent correlates a slot to a registry occurrence.
+
+### Source-qualified bridge results and limits
+
+Tester-reported shared aggregate: **936 tests, zero failures/errors, two expected
+opt-in skips, 27.945 seconds**. The focused bridge/config-API suite passed 51
+tests; review and publication-security checks passed. These results supersede
+the earlier bridge-only mock evidence, not the scope of historical role runs.
+No developer rerun of the aggregate or controller gate was performed.
+
+The tester's actual installed-controller Molecule gate passed:
+
+| Lane | Python | ansible-core | Molecule |
+|---|---|---|---|
+| Minimum | 3.9.25 | 2.15.13 | 6.0.3 |
+| Current | 3.12.16 | 2.20.8 | 26.8.0 |
+| Next | 3.14.10 | 2.21.3 | 26.8.0 |
+
+The producing shared source was `af3bf019b071146ef72c7a4d00d29c1c06df8e88`
+**plus the seven pending bridge files**, not clean HEAD or a release pin.
+Production/test bytes remained unchanged during qualification and this later
+documentation-only finalization. Both repositories' gate-time source maps were
+unchanged before/after; the separately edited TUI service wiring is not yet
+finally qualified. No dependency installation was required.
+
+Disposable unmanaged localhost fixtures exercised the real optional entry,
+Molecule dispatch, Ansible execution, transport and dormant parent correlation.
+The actual full sequence retained all twelve occurrences: dependency, cleanup,
+destroy, syntax, create, prepare, converge, idempotence, side_effect, verify,
+cleanup, destroy. Converge/idempotence correlated to 7/12 and 8/12 even when they
+shared a playbook. Static completed-task counts were 7/5/1 for converge/
+idempotence/verify. Dynamic includes worked; host/loop terminals did not cause
+premature increments. Callback whole-phase totals stayed **unknown**, including
+when only a loaded include prefix was observed; no fake exact total was added.
+
+Effective config/default paths, legacy settings, stdout/notification callbacks,
+verifier overrides and native migration precedence were preserved. Minimum's
+modern-only and both-section configurations remain **unsupported**: ordinary
+Molecule and the bridge both returned 1 before dispatch, not a bridge regression
+or a successful compatibility case. Deliberate failure preserved native exits
+(Minimum 1, Current/Next 2) and used null-ordinal out-of-scope cleanup.
+Publication/import/lost-event and unsupported-context negatives remained unknown
+without changing execution results. A Current-only two-invocation verifier case
+aggregated distinct slots within one occurrence; bounded replays using recorded
+identities rejected late old-phase replacement. This is not proof of a live
+prior child publishing after exit.
+
+**Remaining boundary:** these are finite local controller integration cases,
+not full-role coverage, actual managed-supervisor start-gate/optional-entry
+qualification, end-to-end TUI service activation, live history/admission
+persistence, GUI visuals or VM/container acceptance. The actual managed
+supervisor optional-entry check and final service-wiring tests remain
+tester-owned. The earlier shared 885-test/native role evidence does not extend
+those claims to this bridge.
+
+Prospective source evidence must include `scripts/progress-molecule` and
+`scripts/isolated_runs/progress_bridge.py`; current package-glob source capture
+already includes the new module. No historical producing-source profile/hash
+is refreshed, and this feature grants no old-generation adoption or release.
+See the [bridge contract](docs/isolated-test-runs.md#optional-molecule-progress-context-v1).
+
 ## Managed ISO base-cache checks
 
 With the existing approved current controller activated:

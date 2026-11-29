@@ -920,6 +920,141 @@ This interpreter-specific **partial loaded-code subset** is not Git/disk HEAD
 provenance, repository attestation, a full dependency/tool identity or release pin.
 It adds no authority to either the trace or an existing NULL reservation.
 
+### Optional Molecule progress context v1
+
+This internal diagnostic adapter is opt-in, not lifecycle/admission authority or
+a public cross-version Molecule hook. Ordinary managed execution still launches
+exactly `molecule test --scenario-name SCENARIO`. The four opt-in settings are:
+
+- `IDARSI_PROGRESS_PROTOCOL=1`
+- `IDARSI_PROGRESS_DIRECTORY`: an existing absolute UID-owned private 0700 channel
+- `IDARSI_PROGRESS_EXECUTION`: the parent's 32-lowercase-hex execution token
+- `IDARSI_PROGRESS_CALLBACK_DIRECTORY`: an absolute trusted TUI-distributed
+  callback directory, with protected plugin and adjacent support files
+
+For new managed execution, `IDARSI_RUN_ID` comes from the helper's actual allocated
+generation, never a telemetry-selected UUID. Null helper bindings are permitted
+only by an explicit legacy reader/validator binding, not new managed opt-in.
+The approved controller binding is unchanged. Valid opt-in selects its lexical
+`VIRTUAL_ENV/bin/python3 scripts/progress-molecule test --scenario-name SCENARIO`
+inside the existing journalled, start-gated worker. It never resolves the Python
+symlink to a system interpreter. Invalid opt-in retains ordinary managed
+execution, not direct fallback; telemetry is unknown. No new managed capability
+is mandatory, and old helpers may simply provide no correlated telemetry.
+
+The entry calls the installed `molecule.shell.main` once, retaining Molecule's
+own CLI, sequence, results and exceptions. Instrumentation requires exact
+Molecule versions **6.0.3 or 26.8.0** and qualified signatures before dispatch;
+other versions/shapes run the installed CLI without hooks. Narrow wrappers
+observe `execute_scenario`, `execute_subcommand` and `AnsiblePlaybook.execute`;
+there is no tracing, subprocess monkeypatch, action splitting or reconstructed
+Molecule sequence. Nested/concurrent instrumentation is unsupported and becomes
+unknown, never serialized into invented ordinals.
+
+The normal scope captures the actual resolved 1–32-action sequence. Duplicate
+actions remain distinct occurrences; missing-playbook/no-Ansible actions still
+advance the normal cursor. Each dispatch must match the **exact next action**,
+not a forward name search. Failure cleanup after that scope has kind `cleanup`
+with null index/occurrence, never the normal plan's final ordinal. Unknown or
+oversized plans disable correlation rather than truncate a false complete plan.
+
+The parent alone publishes registry `000.json` through exclusive `000.tmp`,
+retaining a noninheritable no-follow directory descriptor. The fresh channel
+must be unused; existing/unsafe artifacts are refused, not overwritten or
+garbage-collected. Files are UID-owned, single-link, 0600 regular files, bounded
+to 16 KiB each, 128 files and 2 MiB overall. Publication is atomic; private
+metadata is diagnostic only, not a crash-durable receipt. Strict JSON rejects
+duplicates, nonfinite/overflow numbers, unknown keys and oversized input.
+
+The exact registry fields are `version:1`, `execution_token`, `helper_uuid`,
+`scope_id`, `sequence`, `state`, `actions`, `current`, `invocations`. A single
+32-hex scope latches the worker; sequence is a non-boolean integer from 1 through
+2^31-1. State is `active`, `finished` or `unknown`; terminal scopes cannot revive.
+Current is null or exactly `{kind,action,index,state}`; invocation entries are
+exactly `{slot,invocation_id,occurrence,kind,state}`. Kind is `normal`, `cleanup`
+or `unknown`; action is an allowlisted action or null; only normal occurrences
+have a 1-based index matching `actions[index-1]`. Entry state is `active`,
+`returned` or `raised`, not an assertion of task success. There are no task/host
+names, paths, environment or result payloads in the registry. Canonical examples
+and rejection vectors are the
+[shared fixture](../tests/fixtures/progress_context_v1.json).
+
+Before each actual Ansible playbook execution, the parent assigns a unique
+32-hex invocation token and never-reused slot 001–063 and **successfully publishes
+the active binding before injecting child telemetry**. Multiple invocations in
+one occurrence retain separate slots/tokens. Invocation 64 and later executes
+normally without telemetry; current correlation becomes unknown/null, never a
+reuse of slot 63. Prepublication failure calls the original execution with its
+unmodified environment. Later publication failure cannot replace an original
+exception, interrupt, exit or return. Wrappers and temporary environments are
+restored in `finally`; diagnostic-only failures are contained, not core execution.
+
+The bridge copies the fully resolved `AnsiblePlaybook._env`, after Molecule's
+migration/verifier overrides. It uses the selected controller's installed
+Ansible config resolver against that environment and the child's effective
+working directory/config. It adds the trusted callback path and `idarsi_progress`
+without replacing stdout, other enabled notification callbacks, search paths or
+unrelated settings. Explicit path strings retain their relative/home semantics;
+config/default paths come from Ansible. Raw `provisioner.env` and `ansible.env`
+are never merged by this adapter. Temporary process environment/cwd changes for
+resolution are restored before original execution. No TUI application module
+or arbitrary callback code is imported by the shared bridge.
+Templated callback defaults receive a fresh effective `ANSIBLE_HOME` context,
+not cached parent constants. Legitimate tagged config strings/lists normalize
+to plain values only at this API boundary; wire validation remains strict.
+Unresolved templates or invalid config values disable injection without partially
+changing the original child environment.
+
+Child additions are the four parent settings plus `IDARSI_PROGRESS_INVOCATION`
+and canonical decimal `IDARSI_PROGRESS_SLOT`. There is **no phase environment**.
+The separately maintained TUI callback must use its `reserve_bound` API with
+that exact slot/token. Callback Snapshot V1 is unchanged: phase stays empty and
+whole-phase total stays null; only a successfully correlated parent registry
+may enrich the phase. No callback slot number, task identity, playbook path,
+human banner or elapsed time is phase authority.
+
+### Progress bridge qualification and remaining boundary
+
+The tester reported **936 shared tests, zero failures/errors, two expected opt-in
+skips in 27.945 seconds**, and a passing actual-controller bridge gate. The
+focused bridge/config-API suite passed 51 tests and review/security passed.
+The qualified versions were Minimum Python 3.9.25/Core 2.15.13/Molecule 6.0.3,
+Current Python 3.12.16/Core 2.20.8/Molecule 26.8.0, and Next Python 3.14.10/
+Core 2.21.3/Molecule 26.8.0. This remains an internal version-gated adapter:
+ordinary managed default argv and unknown-telemetry fallback are unchanged.
+
+Source qualification is base `af3bf019b071146ef72c7a4d00d29c1c06df8e88`
+**plus seven pending bridge files**, not clean HEAD or a release pin. Gate-time
+source maps were unchanged; production/test bytes also remained unchanged during
+the subsequent documentation-only finalization. No historical profile hash was
+refreshed.
+
+Disposable unmanaged localhost fixtures exercised the real optional entry,
+installed Molecule/Ansible dispatch and private parent correlation on all three
+controllers. The actual twelve-action sequence retained duplicates and missing
+playbook occurrences, with converge/idempotence correctly bound at 7/12 and
+8/12; static logical completion counts were 7/5/1. Dynamic includes did not turn
+a loaded prefix into an exact whole-phase total: callback estimates stayed
+null/unknown. Host/loop terminal results did not prematurely increment counts.
+Effective callback defaults/custom paths, legacy settings, stdout, other enabled
+notifications, verifier overrides and native configuration precedence survived
+additive injection. Minimum's modern-only and both-section configurations remain
+unsupported: bridge and native baseline both exit 1 before dispatch.
+
+Deliberate failures preserved native Molecule exits (Minimum 1, modern lanes 2)
+and correlated failure cleanup with null ordinal, never normal phase 11/12.
+Diagnostic/configuration/unsupported-context negatives preserved execution and
+unknown telemetry. A Current-only verifier case exercised two real invocations
+in one occurrence; bounded recorded-identity replays rejected late old-phase
+replacement, not a claim of a live prior child publishing after exit.
+
+This is **not** full-role coverage, actual managed-supervisor optional-entry/
+start-gate qualification, final TUI service wiring, live history/admission
+persistence, GUI visual or VM/container acceptance. Those integration checks
+remain tester-owned; the separately edited TUI worker wiring is not yet finally
+qualified. Earlier startup/native role evidence is separate. See the
+[qualified results and limits](../TESTING.md#source-qualified-bridge-results-and-limits).
+
 ### Combined startup qualification and remaining gaps
 
 The tester reported the shared aggregate **885 tests, PASS, two expected

@@ -391,8 +391,16 @@ def run(args, store: Store) -> int:
         result = 1
         child = None
         try:
+            molecule_command = ["molecule", "test", "--scenario-name", args.scenario]
+            if environment.get("IDARSI_PROGRESS_PROTOCOL") == "1":
+                try:
+                    from .progress_bridge import molecule_argv
+
+                    molecule_command = molecule_argv(environment, args.scenario, REPO)
+                except BaseException:
+                    pass  # Optional telemetry must not change managed execution.
             child = spawn(
-                store, data, ["molecule", "test", "--scenario-name", args.scenario],
+                store, data, molecule_command,
                 environment, str(role),
             )
             import time
