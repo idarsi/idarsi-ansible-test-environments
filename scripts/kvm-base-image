@@ -181,7 +181,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
         fi
         virsh --connect "$uri" undefine "$base_domain_uuid" >/dev/null || return 1
         if state=$(LC_ALL=C virsh --connect "$uri" domstate "$base_domain_uuid" 2>&1); then return 1; fi
-        grep -Eiq '(^|[[:space:]])(Domain not found|no domain with matching (name|uuid)|domain .* not found)(:|[[:space:]]|$)' <<<"$state"
+        [[ "$state" == "error: failed to get domain '$base_domain_uuid'" ]]
       }
       cleanup() {
         if [[ "$base_domain_defined" == true && -n "$base_domain_uuid" ]]; then
