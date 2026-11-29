@@ -21,9 +21,8 @@ case "$profile" in
 esac
 
 os_release_file=/etc/os-release
-# Tests may supply a fixture to read-only checks; installation always uses the
-# host's real OS metadata.
-if [[ "$action" == check && ${IDARSI_TEST_OS_RELEASE_FILE+x} ]]; then
+# Tests may supply an OS-release fixture; the path is used only for reading.
+if [[ ${IDARSI_TEST_OS_RELEASE_FILE+x} ]]; then
   os_release_file=$IDARSI_TEST_OS_RELEASE_FILE
 fi
 [[ -r "$os_release_file" ]] || { printf 'Cannot identify host OS\n' >&2; exit 1; }
@@ -38,7 +37,8 @@ while IFS='=' read -r key value; do
 done < "$os_release_file"
 case "${os_id:-}:${os_version_id%%.*}" in
   rocky:10) distro=rocky ;;
-  fedora:43|fedora:44|fedora:45) distro=fedora ;;
+  fedora:43|fedora:44) distro=fedora ;;
+  fedora:45) distro=fedora45 ;;
   *)
     printf 'Host setup supports Rocky Linux 10 and Fedora 43, 44, or 45; detected %s %s\n' "${os_id:-unknown}" "${os_version_id:-unknown}" >&2
     exit 1
@@ -49,9 +49,9 @@ missing=()
 missing_rpm_names=()
 for package in "${packages[@]}"; do
   case "$package" in
-    python3.12) rpm_name=python3 ;;
+    python3.12) [[ $distro == fedora45 ]] && rpm_name=python3.12 || rpm_name=python3 ;;
     python3.12-pip) rpm_name=python3-pip ;;
-    libvirt) [[ $distro == fedora ]] && rpm_name=libvirt-client || rpm_name=libvirt ;;
+    libvirt) [[ $distro == fedora || $distro == fedora45 ]] && rpm_name=libvirt-client || rpm_name=libvirt ;;
     libguestfs-tools-c) rpm_name=guestfs-tools ;;
     *) rpm_name=$package ;;
   esac

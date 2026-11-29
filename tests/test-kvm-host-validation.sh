@@ -56,7 +56,16 @@ mock_bin="$tmp/mock-bin"
 mkdir -p "$mock_bin"
 cat >"$mock_bin/rpm" <<'SH'
 #!/usr/bin/env bash
-exit 0
+printf '%s\n' "$*" >>"$RPM_LOG"
+exit "${RPM_STATUS:-0}"
+SH
+cat >"$mock_bin/dnf" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$DNF_LOG"
+SH
+cat >"$mock_bin/sudo" <<'SH'
+#!/usr/bin/env bash
+exec "$@"
 SH
 cat >"$mock_bin/systemctl" <<'SH'
 #!/usr/bin/env bash
@@ -86,7 +95,7 @@ case "$1:$2:${KVM_CASE:-ready}" in
 esac
 SH
 chmod +x "$mock_bin"/*
-export VIRSH_LOG="$tmp/virsh.log" EXPECTED_NETWORK="$root/config/idarsi-test-network.xml"
+export VIRSH_LOG="$tmp/virsh.log" RPM_LOG="$tmp/rpm.log" DNF_LOG="$tmp/dnf.log" EXPECTED_NETWORK="$root/config/idarsi-test-network.xml"
 mkdir -p "$tmp/kvm-base-dir"
 export EXPECTED_TARGET="$tmp/kvm-base-dir"
 export PATH="$mock_bin:$PATH"
@@ -137,6 +146,33 @@ grep -q 'detected ubuntu 24.04' "$tmp/check.out"
 [[ ! -s "$VIRSH_LOG" ]]
 run_host_check ready 0 "$tmp/fedora-45-os-release"
 grep -q 'All kvm host requirements are ready' "$tmp/check.out"
+# Fedora 45 has a parallel python3.12 RPM. The check must not accept the
+# system python3 RPM as a substitute, and must retain Fedora's pip RPM name.
+: >"$RPM_LOG"
+IDARSI_TEST_OS_RELEASE_FILE="$tmp/fedora-45-os-release" "$setup" check podman >"$tmp/check.out" 2>&1
+grep -Fxq -- '-q python3.12' "$RPM_LOG"
+grep -Fxq -- '-q python3-pip' "$RPM_LOG"
+if grep -Fxq -- '-q python3' "$RPM_LOG"; then
+  printf 'Fedora 45 check queried legacy python3 instead of python3.12\n' >&2
+  exit 1
+fi
+# Exercise install package resolution without host changes: all RPM queries
+# report missing, and dnf is replaced with a logger. Podman avoids libvirt setup.
+: >"$RPM_LOG"
+: >"$DNF_LOG"
+if ! XDG_STATE_HOME="$tmp/state" RPM_STATUS=1 IDARSI_TEST_OS_RELEASE_FILE="$tmp/fedora-45-os-release" \
+  "$setup" install podman >"$tmp/install.out" 2>&1; then
+  cat "$tmp/install.out" >&2
+  exit 1
+fi
+grep -Fq 'python3.12' "$DNF_LOG"
+grep -Fq 'python3-pip' "$DNF_LOG"
+if grep -Fq ' python3 ' "$DNF_LOG"; then
+  printf 'Fedora 45 install requested legacy python3 instead of python3.12\n' >&2
+  exit 1
+fi
+grep -Fxq -- '-q python3.12' "$RPM_LOG"
+grep -Fxq -- '-q python3-pip' "$RPM_LOG"
 kvm_device="$tmp/not-a-char-device"
 touch "$kvm_device"
 run_host_check ready 1
