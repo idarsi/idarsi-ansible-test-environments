@@ -98,6 +98,14 @@ if [[ ! -x $(command -v "$python_bin" 2>/dev/null || true) && -r /etc/os-release
   fi
 fi
 command -v "$python_bin" >/dev/null || {
+  if [[ $python_version == 3.9 && -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    if [[ ${ID:-} == rocky && ${VERSION_ID%%.*} == 10 ]]; then
+      printf '%s is required for ansible-min but is not provided by Rocky Linux 10. Install a compatible Python 3.9 interpreter before setup, or use Fedora 43/44/45 where the installer provides the python3.9 RPM.\n' "$python_bin" >&2
+      exit 1
+    fi
+  fi
   printf '%s is required. Install it with: scripts/setup-host install all\n' "$python_bin" >&2
   exit 1
 }

@@ -67,6 +67,13 @@ installer as your regular user. It uses `sudo` when installing host packages or 
 ISO into libvirt's boot directory. By default, it
 prepares both backends once and installs all three Ansible venvs:
 
+The `ansible-min` environment requires Python 3.9. The installer installs the
+`python3.9` RPM on Fedora 43/44/45 without replacing the system `python3`.
+Rocky Linux 10 does not provide that RPM; to install all environments there,
+provide a compatible `python3.9` interpreter separately before running the
+installer. No third-party repository or custom interpreter is installed by
+this project.
+
 ```bash
 ./install.sh
 source .venv/ansible-current/bin/activate

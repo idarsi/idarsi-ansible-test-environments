@@ -123,16 +123,22 @@ assert_packages() {
     exit 1
   }
 }
-assert_packages fedora45 podman $'git\npython3.12\npython3.14\npython-pip-wheel\nopenssh-clients\ntmux\npodman'
-assert_packages fedora podman $'git\npython3\npython3-pip\nopenssh-clients\ntmux\npodman'
-assert_packages fedora43 podman $'git\npython3\npython3-pip\nopenssh-clients\ntmux\npodman'
-assert_packages fedora44 podman $'git\npython3\npython3-pip\nopenssh-clients\ntmux\npodman'
+assert_packages fedora45 podman $'git\npython3.9\npython3.12\npython3.14\npython-pip-wheel\nopenssh-clients\ntmux\npodman'
+assert_packages fedora podman $'git\npython3\npython3.9\npython3-pip\nopenssh-clients\ntmux\npodman'
+assert_packages fedora43 podman $'git\npython3\npython3.9\npython3-pip\nopenssh-clients\ntmux\npodman'
+assert_packages fedora44 podman $'git\npython3\npython3.9\npython3-pip\nopenssh-clients\ntmux\npodman'
 assert_packages rocky podman $'git\npython3\npython3-pip\nopenssh-clients\ntmux\npodman'
-assert_packages fedora45 all $'curl\ngit\npython3.12\npython3.14\npython-pip-wheel\nopenssh-clients\ntmux\npodman\nqemu-kvm\nlibvirt-client\nlibvirt-daemon-kvm\nlibvirt-daemon-config-network\nvirt-install\nvirt-viewer\nguestfs-tools'
-assert_packages fedora all $'curl\ngit\npython3\npython3-pip\nopenssh-clients\ntmux\npodman\nqemu-kvm\nlibvirt-client\nlibvirt-daemon-kvm\nlibvirt-daemon-config-network\nvirt-install\nvirt-viewer\nguestfs-tools'
+assert_packages fedora45 kvm $'curl\ngit\npython3.9\npython3.12\npython3.14\npython-pip-wheel\nopenssh-clients\ntmux\nqemu-kvm\nlibvirt-client\nlibvirt-daemon-kvm\nlibvirt-daemon-config-network\nvirt-install\nvirt-viewer\nguestfs-tools'
+assert_packages fedora43 kvm $'curl\ngit\npython3\npython3.9\npython3-pip\nopenssh-clients\ntmux\nqemu-kvm\nlibvirt-client\nlibvirt-daemon-kvm\nlibvirt-daemon-config-network\nvirt-install\nvirt-viewer\nguestfs-tools'
+assert_packages fedora45 all $'curl\ngit\npython3.9\npython3.12\npython3.14\npython-pip-wheel\nopenssh-clients\ntmux\npodman\nqemu-kvm\nlibvirt-client\nlibvirt-daemon-kvm\nlibvirt-daemon-config-network\nvirt-install\nvirt-viewer\nguestfs-tools'
+assert_packages fedora all $'curl\ngit\npython3\npython3.9\npython3-pip\nopenssh-clients\ntmux\npodman\nqemu-kvm\nlibvirt-client\nlibvirt-daemon-kvm\nlibvirt-daemon-config-network\nvirt-install\nvirt-viewer\nguestfs-tools'
 assert_packages rocky all $'curl\ngit\npython3\npython3-pip\nopenssh-clients\ntmux\npodman\nqemu-kvm\nlibvirt\nlibvirt-daemon-kvm\nlibvirt-daemon-config-network\nvirt-install\nvirt-viewer\nguestfs-tools'
 
 # Package resolution is pure and independent of the host running this test.
+[[ $(idarsi_rpm_package fedora45 python3.9) == python3.9 ]]
+[[ $(idarsi_rpm_package fedora43 python3.9) == python3.9 ]]
+[[ $(idarsi_rpm_package fedora44 python3.9) == python3.9 ]]
+[[ -z $(idarsi_rpm_package rocky python3.9) ]]
 for distro in fedora43 fedora44; do
   [[ $(idarsi_rpm_package "$distro" python3.12) == python3 ]]
   [[ $(idarsi_rpm_package "$distro" python3.14) == python3.14 ]]
@@ -198,6 +204,7 @@ if grep -Fxq -- '-q python3' "$RPM_LOG"; then
   printf 'Fedora 45 check queried system python3 instead of its parallel interpreters\n' >&2
   exit 1
 fi
+grep -Fxq -- '-q python3.9' "$RPM_LOG"
 kvm_device="$tmp/not-a-char-device"
 touch "$kvm_device"
 run_host_check ready 1
