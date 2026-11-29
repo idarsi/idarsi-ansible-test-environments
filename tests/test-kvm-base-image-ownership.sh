@@ -46,7 +46,9 @@ SH
 cat >"$bin/virt-sysprep" <<'SH'
 #!/usr/bin/env bash
 printf 'virt-sysprep uri=%s\n' "${LIBVIRT_DEFAULT_URI:-}" >>"$CALL_LOG"
+printf 'virt-sysprep backend=%s\n' "${LIBGUESTFS_BACKEND:-}" >>"$CALL_LOG"
 [[ ${LIBVIRT_DEFAULT_URI:-} == qemu:///system ]] || exit 1
+[[ ${LIBGUESTFS_BACKEND:-} == libvirt:qemu:///system ]] || exit 1
 [[ ${SYSPREP_FAIL:-0} != 1 ]]
 SH
 chmod +x "$mock_repo/scripts"/* "$bin"/*
