@@ -198,8 +198,14 @@ To run the smoke test with verbose output and watch the guest's serial console
 at the same time, use the tmux wrapper:
 
 ```bash
-./verify-install-kvm.sh /path/to/Rocky-10-x86_64-dvd.iso
+./verify-install-kvm.sh [/path/to/Rocky-10-x86_64-dvd.iso]
 ```
+
+The ISO argument is optional. When omitted, the wrapper uses
+`IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10`, then the saved
+`.kvm-install-source-rocky10` value. If neither is configured, it selects
+`base-only:rocky10` to use an existing cached base image; if no cache exists,
+configure an ISO using the argument or either source setting.
 
 The upper pane runs `molecule --debug test -s kvm-smoke` with Ansible verbosity
 set to level 3; the lower pane waits for the new smoke-test guest and attaches
@@ -207,8 +213,9 @@ to `virsh console`. Use
 `Ctrl+]` to detach from the guest console, and `Ctrl+b` then `d` to detach from
 tmux. The tmux session remains available to reattach after detaching. To close
 the session, press `Ctrl+b`, type `:kill-session`, and press Enter. The
-wrapper expects a readable local ISO and an installed `.venv` for the selected
-Ansible environment. It saves plain text Molecule output under
+wrapper expects an installed `.venv` for the selected Ansible environment. A
+local ISO source must be readable; configured Rocky 10 HTTP(S) install sources
+are passed through unchanged. It saves plain text Molecule output under
 `/tmp/idarsi-ansible-test-environments/molecule-logs/` and prints the exact log
 path. The serial console output is saved under
 `/tmp/idarsi-ansible-test-environments/kvm-logs/`; the console pane prints its

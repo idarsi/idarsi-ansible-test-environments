@@ -16,6 +16,7 @@ EOF
 chmod +x "$tmp/fixture/.venv/ansible-current/bin/molecule"
 touch "$tmp/Rocky-10.iso" "$tmp/Fedora-Server-dvd-x86_64-44-1.2.iso"
 touch "$tmp/Fedora-Server-dvd-x86_64-45-1.2.iso"
+touch "$tmp/configured-rocky.iso" "$tmp/override-rocky.iso"
 cat >"$tmp/bin/virsh" <<'EOF'
 #!/usr/bin/env bash
 if [[ $* == *' list --all --name' ]]; then exit 0; fi
@@ -47,6 +48,35 @@ for platform in rocky10 fedora44 fedora45; do
     [[ $command == *"IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45=$(printf '%q' "$(realpath "$iso")")"* && $command == *'-s kvm-smoke-fedora45 '* && $command == *'KVM_BASE_IMAGE_MODE=off'* ]]
   fi
 done
+: >"$TMUX_CAPTURE"
+printf '%s\n' "$tmp/configured-rocky.iso" >"$tmp/fixture/.kvm-install-source-rocky10"
+"$launcher" ansible-current >/dev/null
+command=$(grep '^export PATH=' "$TMUX_CAPTURE" | head -n1)
+[[ $command == *"IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10=$(printf '%q' "$(realpath "$tmp/configured-rocky.iso")")"* ]]
+: >"$TMUX_CAPTURE"
+IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10="$tmp/configured-rocky.iso" "$launcher" ansible-current >/dev/null
+command=$(grep '^export PATH=' "$TMUX_CAPTURE" | head -n1)
+[[ $command == *"IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10=$(printf '%q' "$(realpath "$tmp/configured-rocky.iso")")"* ]]
+: >"$TMUX_CAPTURE"
+IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10=https://example.invalid/Rocky-10.iso "$launcher" ansible-current >/dev/null
+command=$(grep '^export PATH=' "$TMUX_CAPTURE" | head -n1)
+[[ $command == *"IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10=https://example.invalid/Rocky-10.iso"* ]]
+: >"$TMUX_CAPTURE"
+IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10="$tmp/configured-rocky.iso" "$launcher" ansible-current "$tmp/override-rocky.iso" >/dev/null
+command=$(grep '^export PATH=' "$TMUX_CAPTURE" | head -n1)
+[[ $command == *"IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10=$(printf '%q' "$(realpath "$tmp/override-rocky.iso")")"* ]]
+: >"$TMUX_CAPTURE"
+rm "$tmp/fixture/.kvm-install-source-rocky10"
+env -u IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10 "$launcher" ansible-current >/dev/null
+command=$(grep '^export PATH=' "$TMUX_CAPTURE" | head -n1)
+[[ $command == *"IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10=base-only:rocky10"* ]]
+: >"$TMUX_CAPTURE"
+if IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10=base-only:other "$launcher" ansible-current >/dev/null 2>"$tmp/invalid-source.log"; then
+  printf 'Invalid base-only install source was accepted.\n' >&2
+  exit 1
+fi
+grep -q 'Unsupported base-only install source for rocky10: base-only:other' "$tmp/invalid-source.log"
+[[ ! -s "$TMUX_CAPTURE" ]]
 touch "$tmp/not-a-fedora.iso"
 : >"$TMUX_CAPTURE"
 if "$launcher" ansible-current "$tmp/not-a-fedora.iso" fedora44 >/dev/null 2>&1; then
