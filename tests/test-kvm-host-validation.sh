@@ -99,13 +99,17 @@ cat >"$tmp/ubuntu-os-release" <<'EOF'
 ID=ubuntu
 VERSION_ID="24.04"
 EOF
+cat >"$tmp/fedora-45-os-release" <<'EOF'
+ID=fedora
+VERSION_ID="45"
+EOF
 
 run_host_check() {
-  local scenario=$1 expected_status=$2
+  local scenario=$1 expected_status=$2 os_release=${3:-$tmp/rocky-10-os-release}
   : >"$VIRSH_LOG"
   if KVM_CASE="$scenario" IDARSI_TEST_KVM_CHECK_BASE_DIR="$EXPECTED_TARGET" \
     IDARSI_TEST_KVM_DEVICE="${kvm_device:-/dev/kvm}" \
-    IDARSI_TEST_OS_RELEASE_FILE="$tmp/rocky-10-os-release" "$setup" check kvm >"$tmp/check.out" 2>&1; then
+    IDARSI_TEST_OS_RELEASE_FILE="$os_release" "$setup" check kvm >"$tmp/check.out" 2>&1; then
     status=0
   else
     status=$?
@@ -131,6 +135,8 @@ if IDARSI_TEST_OS_RELEASE_FILE="$tmp/ubuntu-os-release" "$setup" check kvm >"$tm
 fi
 grep -q 'detected ubuntu 24.04' "$tmp/check.out"
 [[ ! -s "$VIRSH_LOG" ]]
+run_host_check ready 0 "$tmp/fedora-45-os-release"
+grep -q 'All kvm host requirements are ready' "$tmp/check.out"
 kvm_device="$tmp/not-a-char-device"
 touch "$kvm_device"
 run_host_check ready 1

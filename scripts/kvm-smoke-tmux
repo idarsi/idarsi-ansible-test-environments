@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 usage() {
-  printf 'Usage: %s <ansible-min|ansible-current|ansible-next> <local-install.iso> [rocky10|fedora44]\n' "$0" >&2
+  printf 'Usage: %s <ansible-min|ansible-current|ansible-next> <local-install.iso> [rocky10|fedora44|fedora45]\n' "$0" >&2
 }
 
 [[ $# -ge 2 && $# -le 3 ]] || { usage; exit 2; }
@@ -14,12 +14,17 @@ scenario=${3:-rocky10}
 case "$scenario" in
   rocky10) molecule_scenario=kvm-smoke; source_export=IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10; base_mode_export= ;;
   fedora44) molecule_scenario=kvm-smoke-fedora44; source_export=IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44; base_mode_export='export KVM_BASE_IMAGE_MODE=off;' ;;
+  fedora45) molecule_scenario=kvm-smoke-fedora45; source_export=IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45; base_mode_export='export KVM_BASE_IMAGE_MODE=off;' ;;
   *) usage; printf 'Unsupported smoke platform: %s\n' "$scenario" >&2; exit 2 ;;
 esac
 [[ -f "$2" && -r "$2" ]] || { printf 'Readable ISO file required: %s\n' "$2" >&2; exit 1; }
 iso=$(realpath "$2")
 if [[ "$scenario" == fedora44 && ! $(basename "$iso") =~ ^Fedora-Server-dvd-x86_64-44-[0-9][^/]*\.iso$ ]]; then
   printf 'Fedora 44 smoke test requires an official Fedora Server DVD ISO filename (Fedora-Server-dvd-x86_64-44-*.iso): %s\n' "$(basename "$iso")" >&2
+  exit 1
+fi
+if [[ "$scenario" == fedora45 && ! $(basename "$iso") =~ ^Fedora-Server-dvd-x86_64-45-[0-9][^/]*\.iso$ ]]; then
+  printf 'Fedora 45 smoke test requires an official Fedora Server DVD ISO filename (Fedora-Server-dvd-x86_64-45-*.iso): %s\n' "$(basename "$iso")" >&2
   exit 1
 fi
 

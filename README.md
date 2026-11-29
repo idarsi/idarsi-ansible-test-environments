@@ -43,8 +43,11 @@ Maintenance preparation writes audit metadata, not cleanup.
 Missing historical controller-environment annotations use a restricted measured
 current-context path; conflicting recorded values still block.
 
-This repository prepares a Rocky Linux 10 or Fedora 43/44 host for running Molecule tests in
-Idarsi Ansible role repositories. Molecule scenarios stay in each role and
+This repository prepares a Rocky Linux 10 or Fedora 43/44/45 host for running
+Molecule tests in Idarsi Ansible role repositories. Fedora 45 host support does
+not by itself verify guest compatibility: Fedora 45 KVM tooling and a smoke
+scenario are provided, but guest installation and role behavior still require
+runtime validation. Molecule scenarios stay in each role and
 choose one of two target backends:
 
 - **Podman** for fast container-based tests.
@@ -59,8 +62,8 @@ containerized Ansible controller.
 
 ## Install
 
-Clone this repository on Rocky Linux 10 or Fedora 43/44 and run the installer as your regular
-user. It uses `sudo` when installing host packages or writing the shared KVM
+Clone this repository on Rocky Linux 10 or Fedora 43/44/45 and run the
+installer as your regular user. It uses `sudo` when installing host packages or writing the shared KVM
 ISO into libvirt's boot directory. By default, it
 prepares both backends and installs the `ansible-current` venv:
 

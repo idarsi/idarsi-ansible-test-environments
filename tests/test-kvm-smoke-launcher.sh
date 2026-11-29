@@ -15,6 +15,7 @@ exit 1
 EOF
 chmod +x "$tmp/fixture/.venv/ansible-current/bin/molecule"
 touch "$tmp/Rocky-10.iso" "$tmp/Fedora-Server-dvd-x86_64-44-1.2.iso"
+touch "$tmp/Fedora-Server-dvd-x86_64-45-1.2.iso"
 cat >"$tmp/bin/virsh" <<'EOF'
 #!/usr/bin/env bash
 if [[ $* == *' list --all --name' ]]; then exit 0; fi
@@ -29,15 +30,21 @@ chmod +x "$tmp/bin/virsh" "$tmp/bin/tmux"
 export PATH="$tmp/bin:$PATH" TMUX_CAPTURE="$tmp/tmux.log"
 export TMPDIR="$tmp/logs"
 export IDARSI_KVM_SMOKE_SETUP_HOST=/bin/true
-for platform in rocky10 fedora44; do
+for platform in rocky10 fedora44 fedora45; do
   : >"$TMUX_CAPTURE"
-  if [[ $platform == rocky10 ]]; then iso="$tmp/Rocky-10.iso"; else iso="$tmp/Fedora-Server-dvd-x86_64-44-1.2.iso"; fi
+  case $platform in
+    rocky10) iso="$tmp/Rocky-10.iso" ;;
+    fedora44) iso="$tmp/Fedora-Server-dvd-x86_64-44-1.2.iso" ;;
+    fedora45) iso="$tmp/Fedora-Server-dvd-x86_64-45-1.2.iso" ;;
+  esac
   "$launcher" ansible-current "$iso" "$platform" >/dev/null
   command=$(grep '^export PATH=' "$TMUX_CAPTURE" | head -n1)
   if [[ $platform == rocky10 ]]; then
     [[ $command == *"IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10=$(printf '%q' "$(realpath "$iso")")"* && $command == *'-s kvm-smoke '* && $command != *'KVM_BASE_IMAGE_MODE=off'* ]]
-  else
+  elif [[ $platform == fedora44 ]]; then
     [[ $command == *"IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44=$(printf '%q' "$(realpath "$iso")")"* && $command == *'-s kvm-smoke-fedora44 '* && $command == *'KVM_BASE_IMAGE_MODE=off'* ]]
+  else
+    [[ $command == *"IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45=$(printf '%q' "$(realpath "$iso")")"* && $command == *'-s kvm-smoke-fedora45 '* && $command == *'KVM_BASE_IMAGE_MODE=off'* ]]
   fi
 done
 touch "$tmp/not-a-fedora.iso"

@@ -4,12 +4,12 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 base_dir=$("$(dirname "${BASH_SOURCE[0]}")/kvm-base-dir")
 base_owner=${SUDO_USER:-$(id -un)}
-declare -a states=(.kvm-install-source .kvm-install-source-rocky10 .kvm-install-source-rhel9 .kvm-install-source-rhel10 .kvm-install-source-fedora44)
-declare -a keys=(rocky9 rocky10 rhel9 rhel10 fedora44)
-declare -a kickstarts=(rocky9-10.ks.tmpl rocky9-10.ks.tmpl rocky9-10.ks.tmpl rocky9-10.ks.tmpl fedora-44.ks.tmpl)
+declare -a states=(.kvm-install-source .kvm-install-source-rocky10 .kvm-install-source-rhel9 .kvm-install-source-rhel10 .kvm-install-source-fedora44 .kvm-install-source-fedora45)
+declare -a keys=(rocky9 rocky10 rhel9 rhel10 fedora44 fedora45)
+declare -a kickstarts=(rocky9-10.ks.tmpl rocky9-10.ks.tmpl rocky9-10.ks.tmpl rocky9-10.ks.tmpl fedora-44.ks.tmpl fedora-45.ks.tmpl)
 # Repair only legacy published bases. Never relabel/chown live itr-* disks or
 # recurse into the managed cache (including its private staging and key locks).
-legacy_base_regex='.*/(rocky9|rocky10|rhel9|rhel10|fedora44)-[0-9]+-[a-z_][a-z0-9_-]*-[a-f0-9]{16}-[a-f0-9]{16}-r[0-9]+\.qcow2'
+legacy_base_regex='.*/(rocky9|rocky10|rhel9|rhel10|fedora44|fedora45)-[0-9]+-[a-z_][a-z0-9_-]*-[a-f0-9]{16}-[a-f0-9]{16}-r[0-9]+\.qcow2'
 
 if [[ $EUID -eq 0 ]]; then
   mkdir -p "$base_dir"

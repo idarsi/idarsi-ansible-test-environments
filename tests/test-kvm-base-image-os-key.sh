@@ -7,10 +7,12 @@ check() {
   [[ $actual == "$expected" ]] || { printf 'Expected %s for %s, got %s\n' "$expected" "$source" "$actual" >&2; exit 1; }
 }
 check fedora44 /images/Fedora-Server-dvd-x86_64-44-1.7.iso
+check fedora45 /images/Fedora-Server-dvd-x86_64-45-1.7.iso
 check fedora43 Fedora-43.iso
 check rocky10 rocky-10.iso
 check rhel9 RHEL-9.iso
 check fedora44 base-only:fedora44
+check fedora45 base-only:fedora45
 printf 'KVM base-image OS key tests passed.\n'
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -31,6 +33,7 @@ assert_key() {
 }
 
 assert_key '/isos/Fedora-Server-dvd-x86_64-44-1.7.iso' fedora44
+assert_key '/isos/Fedora-Server-dvd-x86_64-45-1.7.iso' fedora45
 assert_key '/isos/Fedora-44-x86_64-dvd.iso' fedora44
 assert_key '/isos/RHEL-9.4-x86_64-dvd.iso' rhel9
 assert_key '/isos/Rocky-10.0-x86_64-dvd.iso' rocky10

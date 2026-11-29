@@ -49,6 +49,10 @@ if [[ -z \${IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44:-} && -r $(printf '%q' "$rep
   IFS= read -r IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44 <$(printf '%q' "$repo_root/.kvm-install-source-fedora44") || :
   export IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44
 fi
+if [[ -z \${IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45:-} && -r $(printf '%q' "$repo_root/.kvm-install-source-fedora45") ]]; then
+  IFS= read -r IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45 <$(printf '%q' "$repo_root/.kvm-install-source-fedora45") || :
+  export IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45
+fi
 $end
 ACTIVATE_FEDORA
 )
@@ -86,7 +90,7 @@ if [[ ! -x $(command -v "$python_bin" 2>/dev/null || true) && -r /etc/os-release
   # are not necessarily available as installable RPMs.
   # shellcheck disable=SC1091
   . /etc/os-release
-  if [[ ${ID:-} == fedora && ${VERSION_ID%%.*} =~ ^(43|44)$ ]] && command -v python3 >/dev/null; then
+  if [[ ${ID:-} == fedora && ${VERSION_ID%%.*} =~ ^(43|44|45)$ ]] && command -v python3 >/dev/null; then
     python3_version=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
     if [[ $python3_version == "$python_version" ]]; then
       python_bin=python3

@@ -1305,8 +1305,11 @@ space-containing and non-normalized paths; account lookup mocks cover
 The checks also cover base/launcher naming agreement and 63-character
 truncation, without creating state directories or querying a backend.
 
-This repository prepares a reusable Rocky Linux 10 or Fedora 43/44 host for Molecule tests in
-Idarsi Ansible role repositories. The shared controller venv supports two
+This repository prepares a reusable Rocky Linux 10 or Fedora 43/44/45 host for
+Molecule tests in Idarsi Ansible role repositories. Host support is distinct
+from guest verification: Fedora 45 KVM smoke tooling exists, but its guest
+installation and role behavior remain unverified pending a manual KVM run.
+The shared controller venv supports two
 target backends: Podman for fast tests and KVM + Kickstart for full virtual
 machines. Role-specific scenarios and tests remain in each role repository.
 
@@ -1327,9 +1330,10 @@ forwarding. These focused checks do not replace runtime KVM/SELinux verification
 | `ansible-next` | 2.21.3 | 26.8.0 | 3.14 | Forward compatibility |
 
 Host support does not imply every controller line supports every guest Python.
-In particular, `ansible-min` (Core 2.15) cannot target Fedora 44's default
-Python 3.14; use a compatible controller line for that guest. Pins remain
-environment-specific.
+Historical Fedora 44-specific note: `ansible-min` (Core 2.15) cannot target
+Fedora 44's default Python 3.14; use a compatible controller line for that
+guest. This is an old-version compatibility note, not Fedora 45 guest
+acceptance. Pins remain environment-specific.
 
 Run `./install.sh [podman|kvm|all] [ansible-min|ansible-current|ansible-next]`
 to prepare the host and selected venv. Activate the venv before running the
@@ -1354,16 +1358,19 @@ network access or libvirt. KVM base-image sealing ownership and permission
 checks are also VM-free and use mocked commands. Role behavior is verified by
 each role's own Molecule scenarios.
 
-The KVM diagnostic smoke tests include Rocky 10 and Fedora 44. A focused
+The KVM diagnostic smoke tests include Rocky 10 and Fedora 44/45. A focused
 launcher mapping test mocks tmux and host checks; it verifies Rocky's default
-mapping and the explicit Fedora 44 mapping without starting KVM. The Fedora 44
-wrapper requires an official Fedora Server DVD ISO filename and disables base
+mapping and the explicit Fedora mappings without starting KVM. Fedora 44/45
+wrappers require an official Fedora Server DVD ISO filename and disable base
 image reuse to ensure the supplied ISO is actually tested. It permits a
 7200-second installation and remains a manual KVM check, not part of
-`make validate`.
+`make validate`. Fedora 45 is supported as a native controller host; choose an
+Ansible environment whose Python pin matches an installed interpreter.
 The VM-free `bash tests/test-prepare-kvm-base-images.sh` fixture verifies all
-five OS source/template mappings with mocked base-image and host-permission
-commands; it does not prepare images or alter host directories.
+six OS source/template mappings with mocked base-image and host-permission
+commands; it does not prepare images or alter host directories. Fedora 44
+smoke results elsewhere in this document are historical Fedora 44 evidence
+only, not Fedora 45 acceptance.
 To repair an existing environment's Fedora 44 activation hook without rebuilding
 it or installing dependencies, run:
 
@@ -1378,10 +1385,10 @@ Fedora block, preserving everything outside it (including local integration
 exports). Missing activation files and malformed or duplicate markers fail
 without modification. Repeated refreshes are byte-for-byte idempotent.
 Updates use an atomic rename and preserve activation-file permissions.
-Activation reads `.kvm-install-source-fedora44` as literal single-line data
-(including spaces and a missing final newline), only when
-`IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44` is unset or empty; explicit nonempty
-overrides win. Normal environment creation installs the same hook.
+Activation reads the Fedora 44 and 45 source files as literal single-line data
+(including spaces and a missing final newline), only when the corresponding
+environment variable is unset or empty; explicit nonempty overrides win.
+Normal environment creation installs the same hook.
 
 The VM-free `bash tests/test-setup-venv-refresh.sh` fixture check covers all
 three profiles, preservation, idempotence, replacement, literal data and

@@ -5,7 +5,11 @@ The shared KVM lifecycle uses Molecule's built-in managed (default) driver and l
 it runs the shared create playbook, role converge and verify playbooks, then
 the shared destroy playbook. No KVM driver plugin is required.
 
-## Prepare the host (Rocky Linux 10 or Fedora 43/44)
+## Prepare the host (Rocky Linux 10 or Fedora 43/44/45)
+
+Host support does not imply guest support. Fedora 45 Kickstart and smoke
+scenario plumbing are present, but Fedora 45 guest installation and role
+behavior remain unverified until the manual KVM smoke flow succeeds.
 
 ```bash
 ./install.sh kvm ansible-current
@@ -85,8 +89,13 @@ before running Molecule, run `scripts/prepare-kvm-base-images` from an
 interactive terminal after source setup. This one-time command may prompt for
 sudo credentials while fixing ownership and permissions; subsequent Molecule
 runs reuse the prepared base image without prompting. The helper prepares
-Rocky and RHEL images with the Rocky Kickstart, and Fedora 44 with its matching
-Fedora Kickstart.
+Rocky and RHEL images with the Rocky Kickstart, and Fedora 44 and 45 images
+with their matching Fedora Kickstarts.
+
+Fedora 45 images use `.kvm-install-source-fedora45` and
+`examples/molecule-kvm/fedora-45.ks.tmpl`; set the source file to a readable
+local Fedora 45 Server DVD ISO before running `scripts/prepare-kvm-base-images`.
+The smoke wrapper intentionally disables base reuse to exercise the supplied ISO.
 
 ## Add the shared scenario
 
@@ -98,6 +107,7 @@ examples/molecule-kvm/molecule.yml       -> role/molecule/kvm/molecule.yml
 examples/molecule-kvm/rocky9-10.ks.tmpl  -> role/molecule/kvm/rocky9-10.ks.tmpl
 examples/molecule-kvm/fedora-43.ks.tmpl  -> role/molecule/kvm/fedora-43.ks.tmpl
 examples/molecule-kvm/fedora-44.ks.tmpl  -> role/molecule/kvm/fedora-44.ks.tmpl
+examples/molecule-kvm/fedora-45.ks.tmpl  -> role/molecule/kvm/fedora-45.ks.tmpl
 ```
 
 The Fedora 44 Kickstart uses the `@core` package group, which is available on
@@ -180,8 +190,9 @@ molecule test -s kvm-smoke
 
 Replace the example path with an ISO that already exists on the host, or run
 `install.sh kvm` and accept the Rocky 10 Minimal image download.
-The smoke scenario defaults to Rocky Linux 10; use the Fedora Kickstart template
-in a role-specific scenario to test a Fedora 43 or 44 guest.
+The smoke scenario defaults to Rocky Linux 10. Fedora 43 and 44 guests are
+historical tested configurations; Fedora 45 has a dedicated diagnostic
+scenario, but its guest installation and role behavior are not yet verified.
 
 To run the smoke test with verbose output and watch the guest's serial console
 at the same time, use the tmux wrapper:
@@ -240,6 +251,29 @@ ISO rather than reusing cached base images. With base images disabled,
 `kvm-vm` does not infer an OS key from the Kickstart basename. The wrapper
 requires a readable local ISO, and the scenario verifies Fedora 44 and
 enforcing SELinux.
+
+Fedora 45 follows the same manual smoke flow with
+`./verify-install-fedora45-kvm.sh "$(cat .kvm-install-source-fedora45)"`,
+the `molecule/kvm-smoke-fedora45` scenario and
+`examples/molecule-kvm/fedora-45.ks.tmpl`. Use the official Fedora Server DVD
+x86_64 ISO named `Fedora-Server-dvd-x86_64-45-*.iso`, and verify its published
+checksum/signature before use. The Fedora 45 scenario verifies version 45 and
+enforcing SELinux, and disables base-image reuse.
+
+For Fedora 45, use the corresponding wrapper and official Fedora Server DVD
+x86_64 ISO named `Fedora-Server-dvd-x86_64-45-*.iso`:
+
+```bash
+source .venv/ansible-current/bin/activate
+./verify-install-fedora45-kvm.sh /path/to/Fedora-Server-dvd-x86_64-45-1.1.iso
+```
+
+This is the manual verification path for `molecule/kvm-smoke-fedora45`, using
+the Fedora 45 Kickstart and shared KVM/serial-console flow; until it passes,
+Fedora 45 guest behavior is unverified. The filename check is not cryptographic
+provenance verification; verify the ISO checksum/signature against Fedora's
+published release metadata. Fedora 45 package-group and Kickstart package
+availability should be confirmed by running the guest installation.
 For an existing prepared base, an optional platform `image_cache` mapping
 enables read-only lookup when `image_path` is omitted or empty:
 
