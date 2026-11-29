@@ -251,7 +251,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
       }
       base_domain_defined=false
       prepare_image_for_sysprep "$base_disk"
-      virt-sysprep --operations defaults -a "$base_disk" >&2
+      LIBVIRT_DEFAULT_URI="$uri" virt-sysprep --operations defaults -a "$base_disk" >&2
       chmod 0644 -- "$base_disk"
       mv -- "$base_disk" "$base_image"
       base_disk_owned=false

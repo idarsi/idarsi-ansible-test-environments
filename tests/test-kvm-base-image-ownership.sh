@@ -45,6 +45,8 @@ exit 0
 SH
 cat >"$bin/virt-sysprep" <<'SH'
 #!/usr/bin/env bash
+printf 'virt-sysprep uri=%s\n' "${LIBVIRT_DEFAULT_URI:-}" >>"$CALL_LOG"
+[[ ${LIBVIRT_DEFAULT_URI:-} == qemu:///system ]] || exit 1
 [[ ${SYSPREP_FAIL:-0} != 1 ]]
 SH
 chmod +x "$mock_repo/scripts"/* "$bin"/*
@@ -134,6 +136,7 @@ done
 unset SYSPREP_FAIL
 : >"$CALL_LOG"
 "$mock_repo/scripts/kvm-base-image" ensure "$tmp/source.iso" "$tmp/kickstart.ks" molecule 10 default qemu:///system >"$tmp/published.stdout" 2>"$tmp/published.stderr"
+grep -q '^virt-sysprep uri=qemu:///system$' "$CALL_LOG"
 [[ $(wc -l <"$tmp/published.stdout") -eq 1 ]]
 published_image=$(cat "$tmp/published.stdout")
 [[ -s "$published_image" ]]
