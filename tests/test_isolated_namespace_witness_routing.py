@@ -68,11 +68,18 @@ if [[ "${FIXTURE_FAIL-}" == "$name" ]]; then exit 37; fi
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertEqual(
                     ["setup-host", "prepare-kvm-install-source",
+                     "prepare-kvm-base-images", "setup-venv", "setup-venv",
+                     "setup-venv"] if len(args) != 2 else
+                    ["setup-host", "prepare-kvm-install-source",
                      "prepare-kvm-base-images", "setup-venv"],
                     [line.split()[0] for line in calls],
                 )
                 self.assertIn("<install>", calls[0])
-                self.assertIn("<ansible-next>" if len(args) == 2 else "<ansible-current>", calls[-1])
+                self.assertEqual(
+                    ["<ansible-next>"] if len(args) == 2 else
+                    ["<ansible-min>", "<ansible-current>", "<ansible-next>"],
+                    [line.split()[1] for line in calls if line.startswith("setup-venv")],
+                )
 
     def test_podman_and_former_optout_never_invoke_witness(self):
         for args, value in ((("podman",), None), (("kvm",), "0"), ((), "0")):
@@ -81,7 +88,10 @@ if [[ "${FIXTURE_FAIL-}" == "$name" ]]; then exit 37; fi
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertFalse(any(line.startswith("install-namespace-witness") for line in calls))
                 if args == ("podman",):
-                    self.assertEqual(["setup-host", "setup-venv"], [line.split()[0] for line in calls])
+                    self.assertEqual(
+                        ["setup-host", "setup-venv", "setup-venv", "setup-venv"],
+                        [line.split()[0] for line in calls],
+                    )
 
     def test_former_witness_environment_cannot_enable_privileged_installation(self):
         for value in ("", "yes", "2", " 1", "1\n"):
@@ -95,6 +105,12 @@ if [[ "${FIXTURE_FAIL-}" == "$name" ]]; then exit 37; fi
         result, calls = self.install("kvm", fail="setup-host")
         self.assertEqual(37, result.returncode)
         self.assertEqual(["setup-host"], [line.split()[0] for line in calls])
+
+    def test_invalid_environment_fails_before_host_setup(self):
+        result, calls = self.install("all", "ansible-invalid")
+        self.assertEqual(2, result.returncode)
+        self.assertIn("Invalid Ansible environment", result.stderr)
+        self.assertEqual([], calls)
 
     def launcher_fixture(self, root):
         # These substitutions exist ONLY in this private test copy. No production

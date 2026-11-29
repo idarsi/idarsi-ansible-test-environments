@@ -43,8 +43,11 @@ Maintenance preparation writes audit metadata, not cleanup.
 Missing historical controller-environment annotations use a restricted measured
 current-context path; conflicting recorded values still block.
 
-This repository prepares a Rocky Linux 10 or Fedora 43/44 host for running Molecule tests in
-Idarsi Ansible role repositories. Molecule scenarios stay in each role and
+This repository prepares a Rocky Linux 10 or Fedora 43/44/45 host for running
+Molecule tests in Idarsi Ansible role repositories. Fedora 45 host support does
+not by itself verify guest compatibility: Fedora 45 KVM tooling and a smoke
+scenario are provided, but guest installation and role behavior still require
+runtime validation. Molecule scenarios stay in each role and
 choose one of two target backends:
 
 - **Podman** for fast container-based tests.
@@ -59,10 +62,17 @@ containerized Ansible controller.
 
 ## Install
 
-Clone this repository on Rocky Linux 10 or Fedora 43/44 and run the installer as your regular
-user. It uses `sudo` when installing host packages or writing the shared KVM
+Clone this repository on Rocky Linux 10 or Fedora 43/44/45 and run the
+installer as your regular user. It uses `sudo` when installing host packages or writing the shared KVM
 ISO into libvirt's boot directory. By default, it
-prepares both backends and installs the `ansible-current` venv:
+prepares both backends once and installs all three Ansible venvs:
+
+The `ansible-min` environment requires Python 3.9. The installer installs the
+`python3.9` RPM on Fedora 43/44/45 without replacing the system `python3`.
+Rocky Linux 10 does not provide that RPM; to install all environments there,
+provide a compatible `python3.9` interpreter separately before running the
+installer. No third-party repository or custom interpreter is installed by
+this project.
 
 ```bash
 ./install.sh
@@ -73,12 +83,19 @@ ansible-lint --profile production
 molecule test
 ```
 
-Install only one backend or choose a different Ansible line with:
+The installer reports activation commands for `ansible-min`, `ansible-current`,
+and `ansible-next`. Choose an environment by sourcing its activation script.
+Install only one backend or choose a single Ansible line with:
 
 ```bash
 ./install.sh podman ansible-min
 ./install.sh kvm ansible-next
 ```
+
+`make install` uses the same all-environments default. Set
+`ENVIRONMENT=ansible-next` (or another supported line) to install only one
+environment; `make setup-venv` remains a single-environment operation and
+defaults to `ansible-current`.
 
 Normal KVM installation (`./install.sh kvm` or `make install PROFILE=kvm`) does
 **not** install a root namespace witness. New supervised managed-cache generations
@@ -120,6 +137,17 @@ and saves a sealed OS base qcow2 under
 there, the ISO prompt and installation are skipped. The installer prepares
 that directory for the invoking user, so Molecule can create and remove guest
 overlays without an interactive `sudo` prompt.
+During base-image sealing and per-VM private staging-overlay preparation,
+libguestfs' `virt-sysprep` and `virt-customize` commands use the direct backend.
+The backend setting is scoped to those commands; it keeps private images away
+from the system QEMU service account and avoids libvirt appliance networking.
+Direct mode runs QEMU as the invoking user, without sVirt confinement, so these
+operations have less host-level isolation and rely on trusted image inputs.
+VM lifecycle operations continue to use libvirt without inheriting the
+libguestfs backend setting. The base-image staging file is mode 0600 during
+customization and sysprep; afterward, the published base image receives its
+separately configured libvirt-readable permissions. VM overlays are created
+inside a private temporary directory.
 
 RHEL 9 and 10 DVD ISOs already present in `/var/lib/libvirt/boot` are also
 detected (for example, `rhel-9.8-x86_64-dvd.iso` and

@@ -49,6 +49,10 @@ if [[ -z \${IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44:-} && -r $(printf '%q' "$rep
   IFS= read -r IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44 <$(printf '%q' "$repo_root/.kvm-install-source-fedora44") || :
   export IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44
 fi
+if [[ -z \${IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45:-} && -r $(printf '%q' "$repo_root/.kvm-install-source-fedora45") ]]; then
+  IFS= read -r IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45 <$(printf '%q' "$repo_root/.kvm-install-source-fedora45") || :
+  export IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45
+fi
 $end
 ACTIVATE_FEDORA
 )
@@ -86,7 +90,7 @@ if [[ ! -x $(command -v "$python_bin" 2>/dev/null || true) && -r /etc/os-release
   # are not necessarily available as installable RPMs.
   # shellcheck disable=SC1091
   . /etc/os-release
-  if [[ ${ID:-} == fedora && ${VERSION_ID%%.*} =~ ^(43|44)$ ]] && command -v python3 >/dev/null; then
+  if [[ ${ID:-} == fedora && ${VERSION_ID%%.*} =~ ^(43|44|45)$ ]] && command -v python3 >/dev/null; then
     python3_version=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
     if [[ $python3_version == "$python_version" ]]; then
       python_bin=python3
@@ -94,6 +98,14 @@ if [[ ! -x $(command -v "$python_bin" 2>/dev/null || true) && -r /etc/os-release
   fi
 fi
 command -v "$python_bin" >/dev/null || {
+  if [[ $python_version == 3.9 && -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    if [[ ${ID:-} == rocky && ${VERSION_ID%%.*} == 10 ]]; then
+      printf '%s is required for ansible-min but is not provided by Rocky Linux 10. Install a compatible Python 3.9 interpreter before setup, or use Fedora 43/44/45 where the installer provides the python3.9 RPM.\n' "$python_bin" >&2
+      exit 1
+    fi
+  fi
   printf '%s is required. Install it with: scripts/setup-host install all\n' "$python_bin" >&2
   exit 1
 }

@@ -3,6 +3,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 setup="$root/scripts/setup-host"
+source "$root/scripts/package-mapping.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -56,7 +57,16 @@ mock_bin="$tmp/mock-bin"
 mkdir -p "$mock_bin"
 cat >"$mock_bin/rpm" <<'SH'
 #!/usr/bin/env bash
-exit 0
+printf '%s\n' "$*" >>"$RPM_LOG"
+exit "${RPM_STATUS:-0}"
+SH
+cat >"$mock_bin/dnf" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$DNF_LOG"
+SH
+cat >"$mock_bin/sudo" <<'SH'
+#!/usr/bin/env bash
+exec "$@"
 SH
 cat >"$mock_bin/systemctl" <<'SH'
 #!/usr/bin/env bash
@@ -86,7 +96,7 @@ case "$1:$2:${KVM_CASE:-ready}" in
 esac
 SH
 chmod +x "$mock_bin"/*
-export VIRSH_LOG="$tmp/virsh.log" EXPECTED_NETWORK="$root/config/idarsi-test-network.xml"
+export VIRSH_LOG="$tmp/virsh.log" RPM_LOG="$tmp/rpm.log" DNF_LOG="$tmp/dnf.log" EXPECTED_NETWORK="$root/config/idarsi-test-network.xml"
 mkdir -p "$tmp/kvm-base-dir"
 export EXPECTED_TARGET="$tmp/kvm-base-dir"
 export PATH="$mock_bin:$PATH"
@@ -99,13 +109,58 @@ cat >"$tmp/ubuntu-os-release" <<'EOF'
 ID=ubuntu
 VERSION_ID="24.04"
 EOF
+cat >"$tmp/fedora-45-os-release" <<'EOF'
+ID=fedora
+VERSION_ID="45"
+EOF
 
+assert_packages() {
+  local distro=$1 profile=$2 expected=$3 actual
+  actual=$(idarsi_host_packages "$distro" "$profile" | sort)
+  expected=$(printf '%s\n' "$expected" | sort)
+  [[ "$actual" == "$expected" ]] || {
+    printf 'Unexpected %s/%s RPM mapping\nExpected:\n%s\nActual:\n%s\n' "$distro" "$profile" "$expected" "$actual" >&2
+    exit 1
+  }
+}
+assert_packages fedora45 podman $'git\npython3.9\npython3.12\npython3.14\npython-pip-wheel\nopenssh-clients\ntmux\npodman'
+assert_packages fedora podman $'git\npython3\npython3.9\npython3-pip\nopenssh-clients\ntmux\npodman'
+assert_packages fedora43 podman $'git\npython3\npython3.9\npython3-pip\nopenssh-clients\ntmux\npodman'
+assert_packages fedora44 podman $'git\npython3\npython3.9\npython3-pip\nopenssh-clients\ntmux\npodman'
+assert_packages rocky podman $'git\npython3\npython3-pip\nopenssh-clients\ntmux\npodman'
+assert_packages fedora45 kvm $'curl\ngit\npython3.9\npython3.12\npython3.14\npython-pip-wheel\nopenssh-clients\ntmux\nqemu-kvm\nlibvirt-client\nlibvirt-daemon-kvm\nlibvirt-daemon-config-network\nvirt-install\nvirt-viewer\nguestfs-tools'
+assert_packages fedora43 kvm $'curl\ngit\npython3\npython3.9\npython3-pip\nopenssh-clients\ntmux\nqemu-kvm\nlibvirt-client\nlibvirt-daemon-kvm\nlibvirt-daemon-config-network\nvirt-install\nvirt-viewer\nguestfs-tools'
+assert_packages fedora45 all $'curl\ngit\npython3.9\npython3.12\npython3.14\npython-pip-wheel\nopenssh-clients\ntmux\npodman\nqemu-kvm\nlibvirt-client\nlibvirt-daemon-kvm\nlibvirt-daemon-config-network\nvirt-install\nvirt-viewer\nguestfs-tools'
+assert_packages fedora all $'curl\ngit\npython3\npython3.9\npython3-pip\nopenssh-clients\ntmux\npodman\nqemu-kvm\nlibvirt-client\nlibvirt-daemon-kvm\nlibvirt-daemon-config-network\nvirt-install\nvirt-viewer\nguestfs-tools'
+assert_packages rocky all $'curl\ngit\npython3\npython3-pip\nopenssh-clients\ntmux\npodman\nqemu-kvm\nlibvirt\nlibvirt-daemon-kvm\nlibvirt-daemon-config-network\nvirt-install\nvirt-viewer\nguestfs-tools'
+
+# Package resolution is pure and independent of the host running this test.
+[[ $(idarsi_rpm_package fedora45 python3.9) == python3.9 ]]
+[[ $(idarsi_rpm_package fedora43 python3.9) == python3.9 ]]
+[[ $(idarsi_rpm_package fedora44 python3.9) == python3.9 ]]
+[[ -z $(idarsi_rpm_package rocky python3.9) ]]
+for distro in fedora43 fedora44; do
+  [[ $(idarsi_rpm_package "$distro" python3.12) == python3 ]]
+  [[ $(idarsi_rpm_package "$distro" python3.14) == python3.14 ]]
+  [[ $(idarsi_rpm_package "$distro" python3.12-pip) == python3-pip ]]
+  [[ $(idarsi_rpm_package "$distro" libvirt) == libvirt-client ]]
+done
+for distro in rocky; do
+  [[ $(idarsi_rpm_package "$distro" python3.12) == python3 ]]
+  [[ $(idarsi_rpm_package "$distro" python3.14) == python3.14 ]]
+  [[ $(idarsi_rpm_package "$distro" python3.12-pip) == python3-pip ]]
+  [[ $(idarsi_rpm_package "$distro" libvirt) == libvirt ]]
+done
+[[ $(idarsi_rpm_package fedora45 python3.12) == python3.12 ]]
+[[ $(idarsi_rpm_package fedora45 python3.14) == python3.14 ]]
+[[ $(idarsi_rpm_package fedora45 python3.12-pip) == python-pip-wheel ]]
+[[ $(idarsi_rpm_package fedora45 libvirt) == libvirt-client ]]
 run_host_check() {
-  local scenario=$1 expected_status=$2
+  local scenario=$1 expected_status=$2 os_release=${3:-$tmp/rocky-10-os-release}
   : >"$VIRSH_LOG"
   if KVM_CASE="$scenario" IDARSI_TEST_KVM_CHECK_BASE_DIR="$EXPECTED_TARGET" \
     IDARSI_TEST_KVM_DEVICE="${kvm_device:-/dev/kvm}" \
-    IDARSI_TEST_OS_RELEASE_FILE="$tmp/rocky-10-os-release" "$setup" check kvm >"$tmp/check.out" 2>&1; then
+    IDARSI_TEST_OS_RELEASE_FILE="$os_release" "$setup" check kvm >"$tmp/check.out" 2>&1; then
     status=0
   else
     status=$?
@@ -131,6 +186,25 @@ if IDARSI_TEST_OS_RELEASE_FILE="$tmp/ubuntu-os-release" "$setup" check kvm >"$tm
 fi
 grep -q 'detected ubuntu 24.04' "$tmp/check.out"
 [[ ! -s "$VIRSH_LOG" ]]
+run_host_check ready 0 "$tmp/fedora-45-os-release"
+grep -q 'All kvm host requirements are ready' "$tmp/check.out"
+# Fedora 45 has parallel python3.12 and python3.14 RPMs. The check must not
+# accept the system python3 RPM as a substitute, and must use the interpreter
+# support package rather than the system Python 3.15 pip RPM.
+: >"$RPM_LOG"
+IDARSI_TEST_OS_RELEASE_FILE="$tmp/fedora-45-os-release" "$setup" check podman >"$tmp/check.out" 2>&1
+grep -Fxq -- '-q python3.12' "$RPM_LOG"
+grep -Fxq -- '-q python3.14' "$RPM_LOG"
+grep -Fxq -- '-q python-pip-wheel' "$RPM_LOG"
+if grep -Fxq -- '-q python3-pip' "$RPM_LOG"; then
+  printf 'Fedora 45 check queried system Python pip instead of python-pip-wheel\n' >&2
+  exit 1
+fi
+if grep -Fxq -- '-q python3' "$RPM_LOG"; then
+  printf 'Fedora 45 check queried system python3 instead of its parallel interpreters\n' >&2
+  exit 1
+fi
+grep -Fxq -- '-q python3.9' "$RPM_LOG"
 kvm_device="$tmp/not-a-char-device"
 touch "$kvm_device"
 run_host_check ready 1

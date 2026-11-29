@@ -1,7 +1,10 @@
 # Podman Molecule tests
 
-Podman is the quick target backend for role scenarios. On Rocky Linux 10 and Fedora 43/44,
+Podman is the quick target backend for role scenarios. On Rocky Linux 10 and Fedora 43/44/45,
 install the host tools and a selected Ansible environment with:
+
+This lists supported controller hosts, not guest operating systems. Fedora 45
+container/guest behavior is not implied by Fedora 45 host support.
 
 ```bash
 ./install.sh podman ansible-current

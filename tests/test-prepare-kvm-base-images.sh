@@ -22,16 +22,17 @@ done
 chmod +x "$tmp/bin/"* "$tmp/repo/scripts/"*
 for entry in '.kvm-install-source rocky9' '.kvm-install-source-rocky10 rocky10' \
   '.kvm-install-source-rhel9 rhel9' '.kvm-install-source-rhel10 rhel10' \
-  '.kvm-install-source-fedora44 fedora44'; do
+  '.kvm-install-source-fedora44 fedora44' '.kvm-install-source-fedora45 fedora45'; do
   read -r state key <<<"$entry"
   printf '/fixture/%s.iso\n' "$key" >"$tmp/repo/$state"
 done
 PATH="$tmp/bin:$PATH" KVM_BASE_DISK_SIZE_GB=30 KVM_NETWORK=idarsi-test \
   KVM_LIBVIRT_URI=qemu:///system bash "$tmp/repo/scripts/prepare-kvm-base-images" >"$tmp/output"
-[[ $(wc -l <"$TEST_CALL_LOG") == 5 ]]
-for key in rocky9 rocky10 rhel9 rhel10 fedora44; do
+[[ $(wc -l <"$TEST_CALL_LOG") == 6 ]]
+for key in rocky9 rocky10 rhel9 rhel10 fedora44 fedora45; do
   template=rocky9-10.ks.tmpl
   [[ $key != fedora44 ]] || template=fedora-44.ks.tmpl
+  [[ $key != fedora45 ]] || template=fedora-45.ks.tmpl
   grep -Fxq "ensure /fixture/$key.iso $tmp/repo/examples/molecule-kvm/$template molecule 30 idarsi-test qemu:///system" "$TEST_CALL_LOG"
   grep -Fq "Preparing reusable $key KVM base image." "$tmp/output"
 done

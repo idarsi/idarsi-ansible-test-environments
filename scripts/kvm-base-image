@@ -181,7 +181,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
         fi
         virsh --connect "$uri" undefine "$base_domain_uuid" >/dev/null || return 1
         if state=$(LC_ALL=C virsh --connect "$uri" domstate "$base_domain_uuid" 2>&1); then return 1; fi
-        grep -Eiq '(^|[[:space:]])(Domain not found|no domain with matching (name|uuid)|domain .* not found)(:|[[:space:]]|$)' <<<"$state"
+        [[ "$state" == "error: failed to get domain '$base_domain_uuid'" ]]
       }
       cleanup() {
         if [[ "$base_domain_defined" == true && -n "$base_domain_uuid" ]]; then
@@ -251,7 +251,11 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
       }
       base_domain_defined=false
       prepare_image_for_sysprep "$base_disk"
-      virt-sysprep --operations defaults -a "$base_disk" >&2
+      # Direct backend is scoped to sealing only; VM lifecycle remains on
+      # libvirt. This avoids qemu's access to the private 0600 staging image,
+      # at the tradeoff of no sVirt confinement for this virt-sysprep command.
+      LIBGUESTFS_BACKEND=direct \
+        virt-sysprep --operations defaults -a "$base_disk" >&2
       chmod 0644 -- "$base_disk"
       mv -- "$base_disk" "$base_image"
       base_disk_owned=false

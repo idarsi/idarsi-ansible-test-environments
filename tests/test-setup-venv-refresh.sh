@@ -47,6 +47,13 @@ check_source ''
 value='  /ISO directory/Fedora 44.iso $(false) `false` \\  '
 printf '%s' "$value" >"$fixture/.kvm-install-source-fedora44"
 check_source "$value"
+check_fedora45_source() (
+  unset IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45
+  source "$activate"
+  [[ ${IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45:-} == "$1" ]]
+)
+printf '%s' '  /ISO/Fedora 45.iso $(false)' >"$fixture/.kvm-install-source-fedora45"
+check_fedora45_source '  /ISO/Fedora 45.iso $(false)'
 (
   export IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44='explicit override'
   source "$activate"

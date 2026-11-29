@@ -4,22 +4,80 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 usage() {
-  printf 'Usage: %s <ansible-min|ansible-current|ansible-next> <local-install.iso> [rocky10|fedora44]\n' "$0" >&2
+  printf 'Usage: %s <ansible-min|ansible-current|ansible-next> [local-install.iso] [rocky10|fedora44|fedora45]\n' "$0" >&2
 }
 
-[[ $# -ge 2 && $# -le 3 ]] || { usage; exit 2; }
+[[ $# -ge 1 && $# -le 3 ]] || { usage; exit 2; }
 environment=$1
-scenario=${3:-rocky10}
+iso_arg=
+scenario=rocky10
+if [[ $# -ge 2 ]]; then
+  if [[ $# -eq 2 && ( "$2" == rocky10 || "$2" == fedora44 || "$2" == fedora45 ) ]]; then
+    scenario=$2
+  else
+    iso_arg=$2
+    scenario=${3:-rocky10}
+  fi
+fi
 [[ "$environment" =~ ^ansible-(min|current|next)$ ]] || { usage; exit 2; }
 case "$scenario" in
   rocky10) molecule_scenario=kvm-smoke; source_export=IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10; base_mode_export= ;;
   fedora44) molecule_scenario=kvm-smoke-fedora44; source_export=IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44; base_mode_export='export KVM_BASE_IMAGE_MODE=off;' ;;
+  fedora45) molecule_scenario=kvm-smoke-fedora45; source_export=IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45; base_mode_export='export KVM_BASE_IMAGE_MODE=off;' ;;
   *) usage; printf 'Unsupported smoke platform: %s\n' "$scenario" >&2; exit 2 ;;
 esac
-[[ -f "$2" && -r "$2" ]] || { printf 'Readable ISO file required: %s\n' "$2" >&2; exit 1; }
-iso=$(realpath "$2")
+source_value=
+if [[ -n "$iso_arg" ]]; then
+  [[ -f "$iso_arg" && -r "$iso_arg" ]] || { printf 'Readable ISO file required: %s\n' "$iso_arg" >&2; exit 1; }
+  source_value=$(realpath "$iso_arg")
+else
+  case "$scenario" in
+    rocky10)
+      source_export=IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10
+      source_file=.kvm-install-source-rocky10
+      ;;
+    fedora44)
+      source_export=IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44
+      source_file=.kvm-install-source-fedora44
+      ;;
+    fedora45)
+      source_export=IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45
+      source_file=.kvm-install-source-fedora45
+      ;;
+  esac
+  source_value=${!source_export:-}
+  if [[ -z "$source_value" && -r "$repo_root/$source_file" ]]; then
+    IFS= read -r source_value <"$repo_root/$source_file" || true
+  fi
+  if [[ -z "$source_value" && "$scenario" != rocky10 ]]; then
+    printf 'No ISO source configured for %s. Supply an ISO or set %s / %s.\n' \
+      "$scenario" "$source_export" "$source_file" >&2
+    exit 1
+  fi
+  if [[ "$scenario" == rocky10 && -z "$source_value" ]]; then
+    source_value=base-only:rocky10
+  fi
+fi
+iso=
+if [[ "$source_value" != base-only:* && -n "$source_value" ]]; then
+  if [[ "$scenario" == rocky10 && "$source_value" =~ ^https?:// ]]; then
+    iso=$source_value
+  else
+    [[ -f "$source_value" && -r "$source_value" ]] || { printf 'Readable ISO file required: %s\n' "$source_value" >&2; exit 1; }
+    iso=$(realpath "$source_value")
+  fi
+elif [[ "$source_value" == base-only:* ]]; then
+  [[ "$scenario" == rocky10 && "$source_value" == base-only:rocky10 ]] || {
+    printf 'Unsupported base-only install source for %s: %s\n' "$scenario" "$source_value" >&2
+    exit 1
+  }
+fi
 if [[ "$scenario" == fedora44 && ! $(basename "$iso") =~ ^Fedora-Server-dvd-x86_64-44-[0-9][^/]*\.iso$ ]]; then
   printf 'Fedora 44 smoke test requires an official Fedora Server DVD ISO filename (Fedora-Server-dvd-x86_64-44-*.iso): %s\n' "$(basename "$iso")" >&2
+  exit 1
+fi
+if [[ "$scenario" == fedora45 && ! $(basename "$iso") =~ ^Fedora-Server-dvd-x86_64-45-[0-9][^/]*\.iso$ ]]; then
+  printf 'Fedora 45 smoke test requires an official Fedora Server DVD ISO filename (Fedora-Server-dvd-x86_64-45-*.iso): %s\n' "$(basename "$iso")" >&2
   exit 1
 fi
 
@@ -50,7 +108,9 @@ tmux split-window -v -t "$session" -c "$repo_root"
 tmux select-layout -t "$session" even-vertical
 tmux set-window-option -t "$session" remain-on-exit on
 
-molecule_command="export PATH=$(quote "$venv/bin"):\$PATH; export IDARSI_TEST_ENVIRONMENT=$(quote "$repo_root"); export $(quote "$source_export")=$(quote "$iso"); $base_mode_export export ANSIBLE_COLLECTIONS_PATH=$(quote "$venv/collections"):\${ANSIBLE_COLLECTIONS_PATH:-\$HOME/.ansible/collections:/usr/share/ansible/collections}; export ANSIBLE_VERBOSITY=3 ANSIBLE_NOCOLOR=1 NO_COLOR=1; set -o pipefail; $(quote "$molecule") --debug test -s $(quote "$molecule_scenario") 2>&1 | tee $(quote "$molecule_log"); molecule_status=\${PIPESTATUS[0]}; printf '\\nMolecule exit status: %s\\nLog file: %s\\n' \"\$molecule_status\" $(quote "$molecule_log"); exit \"\$molecule_status\""
+source_export_command=
+if [[ -n "$source_value" ]]; then source_export_command="export $(quote "$source_export")=$(quote "$source_value");"; fi
+molecule_command="export PATH=$(quote "$venv/bin"):\$PATH; export IDARSI_TEST_ENVIRONMENT=$(quote "$repo_root"); $source_export_command $base_mode_export export ANSIBLE_COLLECTIONS_PATH=$(quote "$venv/collections"):\${ANSIBLE_COLLECTIONS_PATH:-\$HOME/.ansible/collections:/usr/share/ansible/collections}; export ANSIBLE_VERBOSITY=3 ANSIBLE_NOCOLOR=1 NO_COLOR=1; set -o pipefail; $(quote "$molecule") --debug test -s $(quote "$molecule_scenario") 2>&1 | tee $(quote "$molecule_log"); molecule_status=\${PIPESTATUS[0]}; printf '\\nMolecule exit status: %s\\nLog file: %s\\n' \"\$molecule_status\" $(quote "$molecule_log"); if (( molecule_status == 0 )); then tmux kill-session -t $(quote "$session"); fi; exit \"\$molecule_status\""
 console_command="export IDARSI_KVM_PREEXISTING_DOMAINS=$(quote "$before_domains"); $(quote "$repo_root/scripts/kvm-console-wait")"
 
 tmux send-keys -t "$session:0.0" "$molecule_command" C-m
@@ -58,5 +118,5 @@ tmux send-keys -t "$session:0.1" "$console_command" C-m
 printf 'Molecule and guest serial console are running in tmux session %s.\n' "$session"
 printf 'Molecule log: %s\n' "$molecule_log"
 printf 'Console detach key: Ctrl+] (tmux detach: Ctrl+b, then d).\n'
-printf 'Close the tmux session: Ctrl+b, then type :kill-session and press Enter.\n'
+printf 'A successful smoke test closes the session automatically; on failure the session remains for diagnostics. Logs remain available at the paths above.\n'
 exec tmux attach-session -t "$session"

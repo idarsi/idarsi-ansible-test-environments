@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Keep an operator's libvirt default from affecting the direct-backend check.
+unset LIBVIRT_DEFAULT_URI
+
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -45,6 +48,12 @@ exit 0
 SH
 cat >"$bin/virt-sysprep" <<'SH'
 #!/usr/bin/env bash
+printf 'virt-sysprep uri=%s\n' "${LIBVIRT_DEFAULT_URI:-}" >>"$CALL_LOG"
+printf 'virt-sysprep backend=%s\n' "${LIBGUESTFS_BACKEND:-}" >>"$CALL_LOG"
+printf 'virt-sysprep image-mode=%s\n' "$(stat -c '%a' -- "${@: -1}")" >>"$CALL_LOG"
+[[ -z ${LIBVIRT_DEFAULT_URI:-} ]] || exit 1
+[[ ${LIBGUESTFS_BACKEND:-} == direct ]] || exit 1
+[[ $(stat -c '%a' -- "${@: -1}") == 600 ]] || exit 1
 [[ ${SYSPREP_FAIL:-0} != 1 ]]
 SH
 chmod +x "$mock_repo/scripts"/* "$bin"/*
@@ -87,7 +96,11 @@ case "$*" in
   *domuuid*) printf '%s\n' "$DOMAIN_UUID";;
   *domstate*)
     [[ ${QUERY_FAIL:-0} == 0 ]] || exit 1
-    if [[ -e $CALL_LOG.absent ]]; then echo 'error: Domain not found' >&2; exit 1; fi
+    if [[ -e $CALL_LOG.absent ]]; then
+      if [[ ${POST_UNDEFINE_UNRELATED:-0} == 1 ]]; then echo "error: domain $DOMAIN_UUID not found in unrelated lookup" >&2
+      else echo "error: failed to get domain '$DOMAIN_UUID'" >&2; fi
+      exit 1
+    fi
     printf 'shut off\n';;
   *undefine*) [[ ${UNDEFINE_FAIL:-0} == 0 ]] || exit 1; touch "$CALL_LOG.absent"; printf "Domain '%s' has been undefined\n" "${*: -1}";;
   *) exit 0;;
@@ -103,6 +116,21 @@ grep -q 'virsh --connect qemu:///system undefine 11111111-1111-4111-8111-1111111
 [[ -z $(find "$base_dir" -name '*.building.qcow2' -print -quit) ]]
 rm -f "$CALL_LOG.absent"
 
+# An unrelated post-undefine error must not be treated as proof of absence.
+# Preserve the building disk and the recovery directory in that case.
+export POST_UNDEFINE_UNRELATED=1
+if "$mock_repo/scripts/kvm-base-image" ensure "$tmp/source.iso" "$tmp/kickstart.ks" molecule 10 default qemu:///system >"$tmp/out" 2>&1; then
+  printf 'Expected unrelated post-undefine domstate failure.\n' >&2
+  exit 1
+fi
+[[ -n $(find "$base_dir" -name '*.building.qcow2' -print -quit) ]]
+recovery_dir=$(sed -n 's/^Unable to verify base VM removal; preserving storage and recovery directory: //p' "$tmp/out")
+[[ -n "$recovery_dir" && -d "$recovery_dir" ]]
+find "$base_dir" -name '*.building.qcow2' -delete
+rm -rf "$recovery_dir"
+rm -f "$CALL_LOG.absent"
+unset POST_UNDEFINE_UNRELATED
+
 for failure in QUERY_FAIL UNDEFINE_FAIL; do
   export "$failure=1"
   if "$mock_repo/scripts/kvm-base-image" ensure "$tmp/source.iso" "$tmp/kickstart.ks" molecule 10 default qemu:///system >"$tmp/out" 2>&1; then exit 1; fi
@@ -115,6 +143,9 @@ done
 unset SYSPREP_FAIL
 : >"$CALL_LOG"
 "$mock_repo/scripts/kvm-base-image" ensure "$tmp/source.iso" "$tmp/kickstart.ks" molecule 10 default qemu:///system >"$tmp/published.stdout" 2>"$tmp/published.stderr"
+grep -q '^virt-sysprep uri=$' "$CALL_LOG"
+grep -q '^virt-sysprep backend=direct$' "$CALL_LOG"
+grep -q '^virt-sysprep image-mode=600$' "$CALL_LOG"
 [[ $(wc -l <"$tmp/published.stdout") -eq 1 ]]
 published_image=$(cat "$tmp/published.stdout")
 [[ -s "$published_image" ]]
@@ -141,7 +172,7 @@ case "$*" in
   *domblklist*) disk=$(find "$TEST_BASE_DIR" -name '*.building.qcow2' -print -quit); printf ' Type Device Target Source\n------------------------------------------------\n file disk vda %s\n' "$disk";;
   *domuuid*) printf '%s\n' "$DOMAIN_UUID";;
   *domstate*)
-    if [[ -e $CALL_LOG.absent ]]; then echo 'error: Domain not found' >&2; exit 1; fi
+    if [[ -e $CALL_LOG.absent ]]; then echo "error: failed to get domain '$DOMAIN_UUID'" >&2; exit 1; fi
     if [[ -e $CALL_LOG.stopped ]]; then echo 'shut off'; else echo paused; fi ;;
   *destroy*) [[ ${DESTROY_FAIL:-0} == 0 ]] || exit 1; touch "$CALL_LOG.stopped" ;;
   *undefine*) touch "$CALL_LOG.absent" ;;

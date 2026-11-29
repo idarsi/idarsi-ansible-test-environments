@@ -5,7 +5,11 @@ The shared KVM lifecycle uses Molecule's built-in managed (default) driver and l
 it runs the shared create playbook, role converge and verify playbooks, then
 the shared destroy playbook. No KVM driver plugin is required.
 
-## Prepare the host (Rocky Linux 10 or Fedora 43/44)
+## Prepare the host (Rocky Linux 10 or Fedora 43/44/45)
+
+Host support does not imply guest support. Fedora 45 Kickstart and smoke
+scenario plumbing are present, but Fedora 45 guest installation and role
+behavior remain unverified until the manual KVM smoke flow succeeds.
 
 ```bash
 ./install.sh kvm ansible-current
@@ -85,8 +89,13 @@ before running Molecule, run `scripts/prepare-kvm-base-images` from an
 interactive terminal after source setup. This one-time command may prompt for
 sudo credentials while fixing ownership and permissions; subsequent Molecule
 runs reuse the prepared base image without prompting. The helper prepares
-Rocky and RHEL images with the Rocky Kickstart, and Fedora 44 with its matching
-Fedora Kickstart.
+Rocky and RHEL images with the Rocky Kickstart, and Fedora 44 and 45 images
+with their matching Fedora Kickstarts.
+
+Fedora 45 images use `.kvm-install-source-fedora45` and
+`examples/molecule-kvm/fedora-45.ks.tmpl`; set the source file to a readable
+local Fedora 45 Server DVD ISO before running `scripts/prepare-kvm-base-images`.
+The smoke wrapper intentionally disables base reuse to exercise the supplied ISO.
 
 ## Add the shared scenario
 
@@ -98,6 +107,7 @@ examples/molecule-kvm/molecule.yml       -> role/molecule/kvm/molecule.yml
 examples/molecule-kvm/rocky9-10.ks.tmpl  -> role/molecule/kvm/rocky9-10.ks.tmpl
 examples/molecule-kvm/fedora-43.ks.tmpl  -> role/molecule/kvm/fedora-43.ks.tmpl
 examples/molecule-kvm/fedora-44.ks.tmpl  -> role/molecule/kvm/fedora-44.ks.tmpl
+examples/molecule-kvm/fedora-45.ks.tmpl  -> role/molecule/kvm/fedora-45.ks.tmpl
 ```
 
 The Fedora 44 Kickstart uses the `@core` package group, which is available on
@@ -180,24 +190,38 @@ molecule test -s kvm-smoke
 
 Replace the example path with an ISO that already exists on the host, or run
 `install.sh kvm` and accept the Rocky 10 Minimal image download.
-The smoke scenario defaults to Rocky Linux 10; use the Fedora Kickstart template
-in a role-specific scenario to test a Fedora 43 or 44 guest.
+The smoke scenario defaults to Rocky Linux 10. Fedora 44 and 45 can also be
+selected explicitly for their corresponding KVM smoke scenarios.
 
 To run the smoke test with verbose output and watch the guest's serial console
 at the same time, use the tmux wrapper:
 
 ```bash
-./verify-install-kvm.sh /path/to/Rocky-10-x86_64-dvd.iso
+./verify-install-kvm.sh [rocky10|fedora44|fedora45] [/path/to/install.iso]
 ```
+
+The platform defaults to `rocky10`; the ISO argument is optional and follows
+the platform when one is specified. When omitted
+for Rocky 10, the wrapper uses
+`IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10`, then the saved
+`.kvm-install-source-rocky10` value. If neither is configured, it selects
+`base-only:rocky10` to use an existing cached base image; if no cache exists,
+configure an ISO using the argument or either source setting.
+For backward compatibility, a single ISO path may still be supplied without a
+platform, and it selects Rocky 10.
 
 The upper pane runs `molecule --debug test -s kvm-smoke` with Ansible verbosity
 set to level 3; the lower pane waits for the new smoke-test guest and attaches
 to `virsh console`. Use
 `Ctrl+]` to detach from the guest console, and `Ctrl+b` then `d` to detach from
-tmux. The tmux session remains available to reattach after detaching. To close
-the session, press `Ctrl+b`, type `:kill-session`, and press Enter. The
-wrapper expects a readable local ISO and an installed `.venv` for the selected
-Ansible environment. It saves plain text Molecule output under
+tmux. On success, the launcher closes the tmux session and returns to the
+invoking shell. If Molecule fails, the session remains open for diagnostics;
+the console pane's shell remains available if its wait helper times out.
+Molecule and serial-console logs remain available at the
+paths printed by the launcher. The wrapper expects an installed `.venv` for the
+selected Ansible environment. A local ISO source must be readable; configured
+Rocky 10 HTTP(S) install sources are passed through unchanged. It saves plain
+text Molecule output under
 `/tmp/idarsi-ansible-test-environments/molecule-logs/` and prints the exact log
 path. The serial console output is saved under
 `/tmp/idarsi-ansible-test-environments/kvm-logs/`; the console pane prints its
@@ -215,13 +239,13 @@ never modified or removed. Do not combine `image_path` with a nonempty
 `install_source`. This import path is opt-in/manual; it does not replace ISO
 installation coverage.
 
-For a diagnostic Fedora 44 installation, use the dedicated scenario and
-wrapper (the ISO path is passed explicitly, without relying on activation-hook
-state):
+For a diagnostic Fedora 44 installation, select its scenario through the
+shared wrapper (the ISO path is passed explicitly, without relying on
+activation-hook state):
 
 ```bash
 source .venv/ansible-current/bin/activate
-./verify-install-fedora44-kvm.sh "$(cat .kvm-install-source-fedora44)"
+./verify-install-kvm.sh fedora44 "$(cat .kvm-install-source-fedora44)"
 ```
 
 Use the official Fedora Server DVD x86_64 ISO named
@@ -240,6 +264,29 @@ ISO rather than reusing cached base images. With base images disabled,
 `kvm-vm` does not infer an OS key from the Kickstart basename. The wrapper
 requires a readable local ISO, and the scenario verifies Fedora 44 and
 enforcing SELinux.
+
+Fedora 45 follows the same manual smoke flow with
+`./verify-install-kvm.sh fedora45 "$(cat .kvm-install-source-fedora45)"`,
+the `molecule/kvm-smoke-fedora45` scenario and
+`examples/molecule-kvm/fedora-45.ks.tmpl`. Use the official Fedora Server DVD
+x86_64 ISO named `Fedora-Server-dvd-x86_64-45-*.iso`, and verify its published
+checksum/signature before use. The Fedora 45 scenario verifies version 45 and
+enforcing SELinux, and disables base-image reuse.
+
+For Fedora 45, use the shared wrapper and official Fedora Server DVD x86_64
+ISO named `Fedora-Server-dvd-x86_64-45-*.iso`:
+
+```bash
+source .venv/ansible-current/bin/activate
+./verify-install-kvm.sh fedora45 /path/to/Fedora-Server-dvd-x86_64-45-1.1.iso
+```
+
+This is the manual verification path for `molecule/kvm-smoke-fedora45`, using
+the Fedora 45 Kickstart and shared KVM/serial-console flow; until it passes,
+Fedora 45 guest behavior is unverified. The filename check is not cryptographic
+provenance verification; verify the ISO checksum/signature against Fedora's
+published release metadata. Fedora 45 package-group and Kickstart package
+availability should be confirmed by running the guest installation.
 For an existing prepared base, an optional platform `image_cache` mapping
 enables read-only lookup when `image_path` is omitted or empty:
 

@@ -3,9 +3,11 @@
 ## Scope
 
 This repository installs the tools required to run Molecule on Rocky Linux 10
-or Fedora 43/44
-and provides a shared KVM + Kickstart guest lifecycle. It supports two target
-backends:
+or Fedora 43/44/45 hosts and provides shared Podman and KVM + Kickstart target
+tooling. Host support is distinct from guest validation: Fedora 45 has KVM
+smoke tooling, but guest installation and role behavior are not yet runtime
+verified. The verified feature scope is the host setup and VM-free checks
+described in the test documentation.
 
 ```text
 role repository Molecule scenario
