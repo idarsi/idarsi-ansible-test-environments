@@ -1,5 +1,22 @@
 # Testing
 
+## Portable operator settlement fixtures
+
+`tests/test_isolated_operator_tail.py` uses `tempfile.TemporaryDirectory()`:
+the existing configured `TMPDIR` (or Python's platform default) selects the
+parent, without requiring a workstation-specific directory. Its regression
+records the real fixture allocation and checks the default call and private
+0700 ownership; the original settlement/security checks are unchanged.
+No shared temporary directory is removed or renamed.
+
+With the existing approved controller activated:
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_operator_tail.py' -v
+```
+
+These are synthetic, backend-free checks, not native settlement qualification.
+
 ## Controller collection provisioning
 
 `tests/test_setup_venv_collections.py` runs only a copied installer with

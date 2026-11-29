@@ -42,7 +42,7 @@ class SettlementTests(unittest.TestCase):
             p = patch.object(tail, key.upper(), self.synthetic[key], create=True)
             p.start()
             self.addCleanup(p.stop)
-        temporary = tempfile.TemporaryDirectory(dir="/tmp/opencode")
+        temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.store = Store(self.root / "state")
@@ -861,6 +861,19 @@ class SettlementTests(unittest.TestCase):
                 finally:
                     os.close(pipes[1][0])
             self.assertEqual([] if failure else ["intent", "gate"], events)
+
+
+class FixturePortabilityTests(unittest.TestCase):
+    def test_settlement_fixture_uses_default_private_temporary_directory(self):
+        fixture = SettlementTests("test_plan_binds_exact_snapshot_and_does_not_change_journal")
+        self.addCleanup(fixture.doCleanups)
+        with patch.object(tempfile, "TemporaryDirectory", wraps=tempfile.TemporaryDirectory) as create:
+            fixture.setUp()
+        # No workstation-specific parent: tempfile selects its default (TMPDIR
+        # when configured). Keep the real private fixture and security guards.
+        create.assert_called_once_with()
+        self.assertEqual(os.getuid(), fixture.root.stat().st_uid)
+        self.assertEqual(0o700, stat.S_IMODE(fixture.root.stat().st_mode))
 
 
 if __name__ == "__main__":
