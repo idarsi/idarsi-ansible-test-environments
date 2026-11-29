@@ -3,6 +3,7 @@ set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$repo_root/scripts/installer-state.sh"
+source "$repo_root/scripts/package-mapping.sh"
 idarsi_installer_state "$repo_root"
 
 usage() {
@@ -13,16 +14,9 @@ usage() {
 action=$1
 profile=$2
 [[ "$action" == check || "$action" == install ]] || { usage; exit 2; }
-case "$profile" in
-  podman) packages=(git python3.12 python3.12-pip openssh-clients tmux podman) ;;
-  kvm) packages=(curl git python3.12 python3.12-pip openssh-clients tmux qemu-kvm libvirt libvirt-daemon-kvm libvirt-daemon-config-network virt-install virt-viewer libguestfs-tools-c) ;;
-  all) packages=(curl git python3.12 python3.12-pip openssh-clients tmux podman qemu-kvm libvirt libvirt-daemon-kvm libvirt-daemon-config-network virt-install virt-viewer libguestfs-tools-c) ;;
-  *) usage; exit 2 ;;
-esac
-
 os_release_file=/etc/os-release
 # Tests may supply an OS-release fixture; the path is used only for reading.
-if [[ ${IDARSI_TEST_OS_RELEASE_FILE+x} ]]; then
+if [[ "$action" == check && ${IDARSI_TEST_OS_RELEASE_FILE+x} ]]; then
   os_release_file=$IDARSI_TEST_OS_RELEASE_FILE
 fi
 [[ -r "$os_release_file" ]] || { printf 'Cannot identify host OS\n' >&2; exit 1; }
@@ -47,14 +41,12 @@ esac
 
 missing=()
 missing_rpm_names=()
-for package in "${packages[@]}"; do
-  case "$package" in
-    python3.12) [[ $distro == fedora45 ]] && rpm_name=python3.12 || rpm_name=python3 ;;
-    python3.12-pip) rpm_name=python3-pip ;;
-    libvirt) [[ $distro == fedora || $distro == fedora45 ]] && rpm_name=libvirt-client || rpm_name=libvirt ;;
-    libguestfs-tools-c) rpm_name=guestfs-tools ;;
-    *) rpm_name=$package ;;
-  esac
+if ! resolved_package_output=$(idarsi_host_packages "$distro" "$profile"); then
+  usage
+  exit 2
+fi
+mapfile -t resolved_packages <<<"$resolved_package_output"
+for rpm_name in "${resolved_packages[@]}"; do
   if ! rpm -q "$rpm_name" >/dev/null 2>&1; then
     missing+=("$rpm_name")
     missing_rpm_names+=("$rpm_name")
