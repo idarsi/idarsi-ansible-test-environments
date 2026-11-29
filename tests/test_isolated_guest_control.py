@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from fixture_umask import preserve_umask
 import uuid
 from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
@@ -259,6 +260,7 @@ dependency:
         guest_control.seal(self.store, self.data["id"], operation, outcome)
         context.require_completed(self.store.load(self.data["id"]), quiescent=False)
 
+    @preserve_umask
     def test_cli_rejects_missing_guest_non_kvm_and_guest_on_other_actions(self):
         for args in (
             ["guest-stop", "--backend", "kvm", "--scenario", "kvm"],

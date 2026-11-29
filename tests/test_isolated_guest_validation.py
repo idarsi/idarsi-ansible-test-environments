@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from fixture_umask import preserve_umask
 from unittest.mock import patch
 import uuid
 import xml.etree.ElementTree as ET
@@ -278,6 +279,25 @@ class GuestTests(unittest.TestCase):
         })
         self.assertEqual(before, {path: path.read_bytes() for path in self.store.root.rglob("*") if path.is_file()})
 
+    def test_explicit_image_authority_is_unchanged_by_irrelevant_cache_mode(self):
+        before = {path: path.read_bytes() for path in self.store.root.rglob("*") if path.is_file()}
+        for mode in ("auto", "off"):
+            with self.subTest(mode=mode), patch.dict(os.environ, {"KVM_BASE_IMAGE_MODE": mode}):
+                self.assertTrue(self.invoke()["validated"])
+        self.assertEqual(before, {path: path.read_bytes() for path in self.store.root.rglob("*") if path.is_file()})
+
+    def test_unexpected_cache_authority_is_not_filtered_from_journal_comparison(self):
+        for field, value in (("_base_image_mode", "auto"), ("_base_binding", {"key": "unbound"})):
+            journal = copy.deepcopy(self.config)
+            journal["platforms"][0][field] = value
+            self.data["config"] = journal
+            self.store.save(self.data)
+            before = {path: path.read_bytes() for path in self.store.root.rglob("*") if path.is_file()}
+            with self.subTest(field=field), self.assertRaises(GuestRefusal) as refusal:
+                self.invoke()
+            self.assertEqual("AUTHORITY_PARSE", refusal.exception.code)
+            self.assertEqual(before, {path: path.read_bytes() for path in self.store.root.rglob("*") if path.is_file()})
+
     def test_safe_molecule_state_modes_do_not_change_ownership_checks(self):
         for mode in (0o600, 0o640, 0o644):
             (self.ephemeral / "state.yml").chmod(mode)
@@ -432,6 +452,7 @@ class GuestTests(unittest.TestCase):
         self.assertEqual(refused.exception.code, "READONLY_STATE")
         self.bridge_mock.assert_not_called()
 
+    @preserve_umask
     def test_cli_success_is_only_fixed_seven_key_receipt(self):
         result = self.invoke()
         with patch.object(guest, "validate", return_value=result), \

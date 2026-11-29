@@ -11,6 +11,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from fixture_umask import preserve_umask
 from unittest.mock import Mock, patch
 import uuid
 
@@ -149,6 +150,7 @@ class ReadOnlyDiagnosticTests(unittest.TestCase):
         self.assertNotIn("plan_digest", result)
         self.assertEqual(self.state_snapshot(), before)
 
+    @preserve_umask
     def test_main_opens_existing_store_only_and_outputs_bounded_refusal(self):
         output = io.StringIO()
         with patch.object(tail.Store, "open_existing", return_value=self.store) as existing, \
@@ -162,6 +164,7 @@ class ReadOnlyDiagnosticTests(unittest.TestCase):
         existing.assert_called_once_with()
         self.assertFalse(json.loads(output.getvalue())["eligible"])
 
+    @preserve_umask
     def test_no_apply_force_or_other_mutation_options_exist(self):
         for option in ("--force", "--accept-profile", "--plan"):
             with self.subTest(option=option), patch.object(context, "Store") as store, \
@@ -195,6 +198,7 @@ class ReadOnlyDiagnosticTests(unittest.TestCase):
             result = tail.inspect(args, self.store)
             self.assertEqual(result["blockers"], ["approved_producing_source_unavailable"])
 
+    @preserve_umask
     def test_required_modes_and_backend_rejected_before_any_store_constructor(self):
         for argv in (
             [tail.ACTION, "--backend", "kvm", "--scenario", self.args.scenario, "--operation", self.operation],

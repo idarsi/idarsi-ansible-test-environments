@@ -252,8 +252,12 @@ class CleanLayoutTests(unittest.TestCase):
                 ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
             )
             (root / "tests").mkdir()
-            for name in ("test_isolated_existing_config.py", "test_isolated_guest_validation.py"):
+            for name in (
+                "fixture_umask.py", "test_isolated_existing_config.py", "test_isolated_guest_validation.py",
+            ):
                 shutil.copy2(existing.REPO / "tests" / name, root / "tests" / name)
+            self.assertTrue((root / "tests/fixture_umask.py").is_file())
+            self.assertFalse((root / "scripts/isolated_runs/fixture_umask.py").exists())
             environment = {**os.environ, "PYTHONPATH": str(root / "tests")}
             environment.pop("IDARSI_TEST_INSTALLED_CONTROLLERS", None)
             result = subprocess.run(

@@ -1,5 +1,888 @@
 # Testing
 
+## Portable operator settlement fixtures
+
+`tests/test_isolated_operator_tail.py` uses `tempfile.TemporaryDirectory()`:
+the existing configured `TMPDIR` (or Python's platform default) selects the
+parent, without requiring a workstation-specific directory. Its regression
+records the real fixture allocation and checks the default call and private
+0700 ownership; the original settlement/security checks are unchanged.
+No shared temporary directory is removed or renamed.
+
+With the existing approved controller activated:
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_operator_tail.py' -v
+```
+
+These are synthetic, backend-free checks, not native settlement qualification.
+
+## Controller collection provisioning
+
+`tests/test_setup_venv_collections.py` runs only a copied installer with
+disposable Python/venv/pip/Galaxy stubs. Matching collections in a fixture HOME
+must not satisfy the required venv-local destination: setup forces the pinned
+requirements into that destination and checks both resulting manifest versions.
+Missing/wrong manifests and Galaxy failures prevent an installer success report.
+No real environment or dependency is installed or repaired by these tests.
+
+```bash
+python -B -m unittest discover -s tests -p 'test_setup_venv_collections.py' -v
+bash tests/test-setup-venv-refresh.sh
+```
+
+## Consolidated helper history and config-response protocol
+
+The response-isolation portion of commit
+`7fc510d05cfce04e6dc60d70285e8ed9eee725e5` was backported explicitly for the
+managed-cache work. History-only integration of the older config-bridge and
+native-guest branches preserves their commits without replacing current guest,
+startup, diagnostics, ownership or cache implementations. The only selected
+runtime addition is numeric JSON parser context: category (`empty` or
+`malformed`), character count, zero-based position and one-based line/column.
+Messages never include raw responses or decoder exception text. Empty,
+warning-prefixed, trailing, BOM and ANSI responses still fail without salvage.
+The existing CLI error boundary suppresses response tracebacks.
+
+Legacy retained-tail operations remain history only, not supported commands,
+modules or profiles. Current strict absence checks, managed ownership and startup
+receipts are unchanged; integration grants no historical evidence or cleanup
+authority and refreshes no frozen source-profile hashes.
+
+Dependency imports/configuration/shutdown keep
+ordinary stdout/stderr on a sink; only one fully serialized response uses the
+private non-inheritable descriptor. Parent imports and existing-only dispatch
+retain their separate behavior, including Run ID framing. Protocol tests retain
+their umask-restoration guard.
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_config_stdout.py' -v
+python -B -m unittest discover -s tests -p 'test_isolated_config_protocol.py' -v
+python -B -m unittest discover -s tests -p 'test_isolated_parser_portability.py' -v
+```
+
+Use the existing approved `.venv/ansible-current` environment; these focused
+checks install nothing. Aggregate and native qualification belong to the tester;
+the historical acceptance sections below are not new consolidation evidence.
+
+Tester-reported consolidation validation on 2026-11-29:
+
+```bash
+source .venv/ansible-current/bin/activate
+umask 022
+make validate
+```
+
+**PASS: 937 tests in 26.489 seconds, zero failures/errors, two expected skips.**
+The tested source was baseline
+`b5fbf685bd15662f1f67ad7eea35df08a3d78527` plus the four pending task files
+(`TESTING.md`, `docs/isolated-test-runs.md`, `scripts/isolated_runs/cli.py`,
+`tests/test_isolated_config_protocol.py`), before this documentation-only result
+update. The pending history-only merge retained both older branch tips; this is
+not evidence for a clean final merge commit. Runtime code and test bytes are
+unchanged by the result update. This aggregate does not qualify full Molecule,
+native VM execution, GUI behavior or consumer pin updates.
+
+The synthetic protocol matrix covers buffered/unbuffered streams, color,
+Python/OS writes, child output, stream replacement, atexit chatter, serialization
+failure, broken pipes and descriptor non-inheritance. It installs nothing and
+starts no backend. The observed aggregate malformed-JSON response was not
+preserved, so its exact payload/cause is not claimed proven. These regressions
+establish and fix a framing vulnerability, not a retrospective payload diagnosis.
+Failed-create producing-source profiles still authenticate the original frozen
+bytes; this backport neither refreshes their hashes nor executes their snapshots.
+
+## Read-only libvirt network inventory races
+
+With the approved existing controller activated:
+
+```bash
+TMPDIR=/tmp/opencode python -B -m unittest discover -s tests -p 'test_isolated_network_inventory.py' -q
+TMPDIR=/tmp/opencode python -B -m unittest discover -s tests -p 'test_isolated_network.py' -q
+TMPDIR=/tmp/opencode python -B -m unittest discover -s tests -p 'test_isolated_recovery_security.py' -q
+```
+
+Synthetic list/dump interleavings cover a peer deletion between UUID listing and
+definition read, exact structured C-locale not-found plus independent absence
+confirmation, whole-pass discard/restart, additions/deletions across A/B and finite
+churn/deadline exhaustion before any run UUID/manifest is published. Negative
+cases retain fatal authentication, connection, timeout, missing-tool, unrelated/
+localized/wrong-UUID errors, failed confirmations and malformed UUID/XML identity/
+addressing. Every retry remains endpoint-bound; inherited client environment,
+per-subprocess remaining-time caps and nested binding-probe deadlines are checked.
+Two synthetic managed reservations remain disjoint under the existing allocator
+lock. No backend, VM, actual admission, source image or host settings are touched.
+
+The restricted-runner fixture keeps its existing authenticated argv-only grammar:
+one complete A/dump/B pass, opaque errors and set churn fatal, no added retry or
+claimed internal timeout resizing. Its ordinary mock XML gains the required name
+and final set observation; frozen recovery source hashes are not refreshed.
+See the [discovery contract and limits](docs/isolated-test-runs.md#prerequisites-and-scope).
+
+The reported native campaign 375 failed before allocation when a listed network
+disappeared while peer campaign 376 completed cleanup. These deterministic
+fixtures target that list/dump race; they are not a new native qualification or
+proof of atomic host inventory. These discovery checks grant no startup receipt or
+authority over the existing NULL TUI reservation/admission. Any release still requires
+separate supported authority; no automatic stderr parsing/adoption is added.
+
+## Prospective startup request receipts v1
+
+```bash
+TMPDIR=/tmp/opencode python -B -m unittest discover -s tests -p 'test_isolated_startup_requests.py' -q
+```
+
+Disposable private stores and synthetic failures exercise the outer wrapper before
+decorated validation, precommit source/discovery refusal, marker-before-publication
+ordering, mkdir/file-fsync/replace/directory-fsync/manifest uncertainty, exact
+generation recovery after a lost allocated update, and no false no-allocation
+after any commit-marker attempt. Terminal inspection requires the matching
+post-directory-fsync receipt and fresh exact-generation absence. Replay, unsafe
+file/parent modes, foreign ownership, symlinks/hardlinks, duplicate/nonfinite or
+oversized JSON, binding/manifest mismatch and contradictory terminal state refuse.
+Read-only inspection takes no locks and creates/repairs nothing. Event-driven
+concurrent reads can see old complete pending snapshots or the exact generation;
+separate nonce entry locks coexist, while reservations use the existing allocator.
+The stable lock descriptor is noninheritable, including a tiny Python child check.
+
+The cross-repository API fixture is
+[`tests/fixtures/startup_requests_v1.json`](tests/fixtures/startup_requests_v1.json).
+It freezes request/inspection schemas and all three outcomes. In particular,
+pending has `generation_absent:false`, including a stopped helper; no process-death
+or adjacent-generation inference is accepted. The capability and legacy no-nonce
+dispatch/first Run ID line are covered. Existing manifest schemas/cleanup ownership
+and frozen recovery source profiles are not upgraded.
+
+These unit fixtures alone are not native supervisor/TUI admission-release
+qualification. The previous 828-test Root A result predates this opt-in feature;
+do not reuse it as Root B evidence. Later tester-owned qualification is recorded
+[below](#combined-discovery-startup-and-debug-qualification).
+
+## Non-authoritative startup trace checks
+
+```bash
+TMPDIR=/tmp/opencode python -B -m unittest discover -s tests -p 'test_isolated_startup_trace.py' -q
+```
+
+Temporary private stores and synthetic inventory interleavings cover the exact
+debug schema/facts, 32-event ring and immutable first failure, UTF-8 byte budgets,
+producer code-object hashing/caching without disk/Git attestation, read-only manual
+inspection, strict corrupt/nonfinite/oversized data refusal, unsafe files and
+request correlation. Injected trace/persistence faults leave the original result
+and authoritative startup receipt unchanged. Successful retries remain nonfailure
+events; command/schema/deadline/attempt-limit failures retain finite classifications.
+The Root A network inventory and Root B receipt tests remain independent authority
+regressions; their six-case API fixture is unchanged. No old frozen profile hash
+is refreshed. Later aggregate and native evidence is bounded as recorded below;
+the diagnostic itself grants no cleanup or admission authority.
+See the [non-authority contract](docs/isolated-test-runs.md#non-authoritative-startup-debug-v1).
+
+## Combined discovery, startup and debug qualification
+
+Tester-reported shared aggregate: **885 tests, PASS, two expected skips**.
+This supersedes the earlier failing 883-test aggregate; it is not a developer
+rerun. The qualified shared source was base
+`bda2bc4eba3c71f195370489dc99ce50329ef1b8` **plus the pending Root A+B+debug
+changes**, not clean HEAD or a subsequently committed tree. The TUI source was
+base `90c16c5` **plus pending changes**; these results are not clean-HEAD claims.
+
+Native canonical-role campaigns 377 (PostgreSQL/Patroni, Next) and 378 (firewall
+states, Minimum) passed, followed by exactly one authorized confirmation pair,
+380 and 381 respectively. All four completed sealed create/destroy cleanup:
+zero workers, no remaining campaign domains, networks or writable overlays, and
+zero pending cleanup. Fresh admission was empty (`operations:{}`, `blocked:false`).
+The original role images, configurations, bindings, security/hash settings and
+unrelated manifests/source bytes were unchanged. PostgreSQL remained at `f7a244e`;
+the firewall role's pre-existing user-dirty changes were preserved.
+
+Negative campaign 379 used a disposable private fixture and failed canonical
+validation before allocation: phase `walk`, depth 2, field `mode`. The expected
+supervisor result was exit 1 / FAIL; policy exit 3 was preserved. Its fresh exact
+nonce had a terminal witness and `generation_absent:true`; real-EOF inspection
+settled and automatically removed only its own operation, without force. It
+created no generation/backend resources and changed no manifest.
+`cleanup_confirmed:false` was correct: **no allocation is not cleaned**.
+Separately, the pre-existing NULL reservation was handled before the pair only
+through the supported, explicitly approved force path; its risk receipt remains
+private. This is not automatic historical-reservation settlement authority.
+
+Actual diagnostic CLI inspection preserved the first failure, and the producer
+function hashes matched the loaded code objects. All status sources completed,
+with reported maximum latency **11.71 ms**. Cross-repository TUI evidence is
+headless: the prior 745-test/seven-skip result was superseded for affected paths by
+266 tests plus one additional test, all seven previously covered fixtures,
+two OS-pipe tests and six cross-repository tests passing. These are separate
+results, **not an arithmetically combined full-suite count**.
+
+Qualification limits:
+
+- Simultaneous running of both actual test VMs is **not proven**, despite 142
+  observations, two pairs and supervisor overlap. Firewall guest activity was
+  earlier and PostgreSQL guest activity later; no third pair was run.
+  Read-only timing analysis established asymmetric pre-guest readiness, not a
+  diagnosed global VM-lifetime mutex. PostgreSQL had collection downloads,
+  initial destroy/syntax checks and base-image hashing, copied-image verification
+  and offline customization before VM creation. The exact split among hashing,
+  customization and lock wait was not captured; do not attribute the whole gap
+  to any one step or claim parallel guest execution was fixed.
+- Native inventory observed only attempt 1. Churn/retry branches are proven by
+  synthetic tests, not natively exercised by these campaigns.
+- The firewall states lifecycle's idempotence action passed but skipped
+  destructive transitions; this is **not whole-role idempotence**. PostgreSQL's
+  actual second run reported `changed=0`.
+- Headless execution is **not an actual GUI visual test**.
+
+## Optional Molecule action/invocation progress bridge
+
+```bash
+TMPDIR=/tmp/opencode python -B -m unittest discover -s tests -p 'test_isolated_progress_bridge.py' -q
+```
+
+These cheap tests use mock Molecule calls and the installed Ansible config API
+against disposable configuration fixtures. They cover the frozen
+[`progress_context_v1.json`](tests/fixtures/progress_context_v1.json) registry
+vectors, strict bounded JSON, private channel safety, parent-assigned slots,
+repeated/skipped action occurrences, multiple playbooks in one occurrence,
+failure cleanup outside the normal plan, nested/concurrent-context refusal,
+capacity exhaustion, environment/configuration preservation, and restoration
+after diagnostic or execution exceptions. Both qualified Molecule API shapes
+and ordinary fallback use synthetic modules. Real config-API checks cover fresh
+effective `ANSIBLE_HOME`, templated default paths, INI/env precedence, custom
+paths, modern tagged values, plain-value normalization and process-state
+restoration. No installed Molecule CLI or Ansible execution/controller matrix is
+run by these tests. Python 3.9 grammar checks
+are not actual Minimum controller qualification.
+
+The bridge is internal, optional, version-gated diagnostic instrumentation, not
+a public cross-version Molecule hook or execution/cleanup authority. Default
+managed argv stays exactly `molecule test --scenario-name SCENARIO`. The opt-in
+entry is invoked by the approved controller's lexical `bin/python3`, not its
+system-interpreter symlink target. Invalid opt-in or an unknown version/API shape
+keeps ordinary **managed** execution, with unknown telemetry, never direct-mode
+fallback. The existing journal/start gate, first Run ID and cleanup path remain.
+Callback V1 still carries an empty phase and null whole-phase estimate; only the
+parent correlates a slot to a registry occurrence.
+
+### Source-qualified bridge results and limits
+
+Tester-reported shared aggregate: **936 tests, zero failures/errors, two expected
+opt-in skips, 27.945 seconds**. The focused bridge/config-API suite passed 51
+tests; review and publication-security checks passed. These results supersede
+the earlier bridge-only mock evidence, not the scope of historical role runs.
+No developer rerun of the aggregate or controller gate was performed.
+
+The tester's actual installed-controller Molecule gate passed:
+
+| Lane | Python | ansible-core | Molecule |
+|---|---|---|---|
+| Minimum | 3.9.25 | 2.15.13 | 6.0.3 |
+| Current | 3.12.16 | 2.20.8 | 26.8.0 |
+| Next | 3.14.10 | 2.21.3 | 26.8.0 |
+
+The producing shared source was `af3bf019b071146ef72c7a4d00d29c1c06df8e88`
+**plus the seven pending bridge files**, not clean HEAD or a release pin.
+Production/test bytes remained unchanged during qualification and this later
+documentation-only finalization. Both repositories' gate-time source maps were
+unchanged before/after; the separately edited TUI service wiring is not yet
+finally qualified. No dependency installation was required.
+
+Disposable unmanaged localhost fixtures exercised the real optional entry,
+Molecule dispatch, Ansible execution, transport and dormant parent correlation.
+The actual full sequence retained all twelve occurrences: dependency, cleanup,
+destroy, syntax, create, prepare, converge, idempotence, side_effect, verify,
+cleanup, destroy. Converge/idempotence correlated to 7/12 and 8/12 even when they
+shared a playbook. Static completed-task counts were 7/5/1 for converge/
+idempotence/verify. Dynamic includes worked; host/loop terminals did not cause
+premature increments. Callback whole-phase totals stayed **unknown**, including
+when only a loaded include prefix was observed; no fake exact total was added.
+
+Effective config/default paths, legacy settings, stdout/notification callbacks,
+verifier overrides and native migration precedence were preserved. Minimum's
+modern-only and both-section configurations remain **unsupported**: ordinary
+Molecule and the bridge both returned 1 before dispatch, not a bridge regression
+or a successful compatibility case. Deliberate failure preserved native exits
+(Minimum 1, Current/Next 2) and used null-ordinal out-of-scope cleanup.
+Publication/import/lost-event and unsupported-context negatives remained unknown
+without changing execution results. A Current-only two-invocation verifier case
+aggregated distinct slots within one occurrence; bounded replays using recorded
+identities rejected late old-phase replacement. This is not proof of a live
+prior child publishing after exit.
+
+**Remaining boundary:** these are finite local controller integration cases,
+not full-role coverage, actual managed-supervisor start-gate/optional-entry
+qualification, end-to-end TUI service activation, live history/admission
+persistence, GUI visuals or VM/container acceptance. The actual managed
+supervisor optional-entry check and final service-wiring tests remain
+tester-owned. The earlier shared 885-test/native role evidence does not extend
+those claims to this bridge.
+
+Prospective source evidence must include `scripts/progress-molecule` and
+`scripts/isolated_runs/progress_bridge.py`; current package-glob source capture
+already includes the new module. No historical producing-source profile/hash
+is refreshed, and this feature grants no old-generation adoption or release.
+See the [bridge contract](docs/isolated-test-runs.md#optional-molecule-progress-context-v1).
+
+## Managed ISO base-cache checks
+
+With the existing approved current controller activated:
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_base_cache*.py' -v
+bash tests/test-prepare-kvm-base-images.sh
+```
+
+These use disposable filesystem fixtures and mocked qemu/libvirt/guestfs
+commands, never guests or host changes. They cover cold publication/warm reuse,
+off/URL/tree selection, invalid/conflicting modes, full source mutation and
+symlink refusal, invalid/external-data/backed qcow2 refusal, stable private
+locks, concurrent no-replace publication and winner preservation on failure,
+builder intent before allocation, no builder data disks, retirement before
+success, and uncertain-build journal retention. Existing graph tests remain
+the overlay source-dependency/ownership checks. Interrupted cache staging is
+deliberately retained and no published-base GC is implemented.
+
+Security fixtures additionally cover real umask-077 cold/warm publication,
+mocked administrator preparation without privilege or host tools, exact-policy
+idempotence/conflict refusal, metadata-only ctime changes versus mid-read
+mutation, wrong UID/modes/type/MCS refusal, missing setup and incompatible
+provenance, capability gating, source-only security XML in live/persistent
+forms, print/patch/define/start ordering, and integrity after libguestfs
+customization. SELinux xattr observations and native command boundaries are
+mocked; actual labels are never changed by these tests.
+Administrator authority regressions simulate root real/effective UIDs with a
+publisher-owned storage parent, while requiring unchanged runtime refusal and
+pre-policy rejection of foreign owners, writable parents and symlink/traversal
+paths. Simulated chown never changes fixture or host ownership.
+Explicit-image normalization retains its pre-cache journal shape. Guest-proof
+regressions require unchanged read-only authority under auto/off and still
+reject unexpected cache fields in the journal; comparisons are not filtered.
+Source-authority regressions additionally require exact normalized-config
+equality after ctime-only ISO/Kickstart metadata changes and successful builder
+publication after an ISO metadata transition. Changed bytes (even with restored
+mtime), inode replacement, mtime-only drift, symlink substitution and metadata
+mutation during hashing still refuse. Older source-identity protocols are
+explicitly incompatible, never refreshed into an existing generation.
+
+Tester-owned acceptance targets separately exercise PostgreSQL with a local ISO:
+cold build then full role lifecycle, warm reuse with no builder, `off` direct
+install, concurrent same-recipe runs with distinct overlays, clean final owned
+cleanup with peer/base preservation, cooperative cancellation and uncertainty.
+Verify SELinux/libvirt traversal of the new managed namespace and compare ISO,
+Kickstart and published-base fingerprints. Do not infer native cache acceptance
+from historical image-import records below. Aggregate tests and native backend
+operations are not developer checks.
+Enforcing-SELinux cold/warm/concurrent acceptance additionally requires separately
+authorized administrator preparation of the cache root. The bounded acceptance
+below used prepared storage; this is not automatic installation/repair authority.
+Verify `virt_content_t:s0`, exact publisher UID/0444, source-only relabel opt-outs
+and unchanged base content/inode across customization, start, peer cleanup and
+final cleanup. No automatic DAC ownership transitions are supported.
+
+## Bounded managed-cache acceptance (2026-11-27)
+
+This is a **tester-owned, source-qualified acceptance record**, not a release
+qualification or a developer rerun. The helper source was based on
+`637048aba1418f3e9ef9e7e51e98440d0310943f` plus uncommitted changes; PostgreSQL
+source context was based on `bfe279176956a7e7a4978b390ef84fc68a5aea21` plus
+uncommitted changes. Full producing source snapshots and exact fixture commands
+are retained privately. Neither base commit alone identifies the tested bytes,
+and a later documentation/commit ref does not retroactively become the producer.
+
+The final private evidence manifest SHA-256 is:
+
+```text
+295c1aee67588fab94d81bea4fed210f4c983bfb15c88f5f462461f2e1ff7f05
+```
+
+Only this public summary/digest is recorded here: no private evidence, machine
+identifiers, connection details or generated guest artifacts are copied into
+the repository.
+
+| Check | Recorded result and boundary |
+| --- | --- |
+| Final `make validate` | Passed: 658 tests, zero failures/errors, two skips, plus shell/dependency checks. This helper aggregate is not the full role/backend/platform suite. |
+| Earlier cold local-ISO path | ISO → immutable base → COW guest; temporary builder retired; CREATE sealed. PostgreSQL prepare, converge, changed=0 idempotence and original verify passed. Its subsequent network cleanup failed: that earlier overall run remains a cleanup failure, not a retroactive end-to-end pass. |
+| Earlier PostgreSQL warm consumer | Reused the published base without a builder; PostgreSQL prepare/converge/changed=0/original verify passed. Peer failure caused the coordination barrier timeout; one consumer's ordinary cleanup sealed successfully. This was not a successful paired acceptance. |
+| Final bounded warm pair | Two concurrent supervised single-node Rocky 9 consumer fixtures exited 0, selected the existing same-recipe base and created no builders. These were bounded marker-writing fixtures, **not another full PostgreSQL lifecycle execution**. |
+| Isolation and peer survival | Distinct domain identities, overlay inodes, guest keys, networks and addresses; independent writes verified. After the first consumer cleaned up, the peer remained reachable and its writes survived. |
+| Final ownership/cleanup | Both CREATE and DESTROY operations sealed; both generations cleaned and cooperative leases released; all recorded worker sessions empty. Separate read-only absence checks confirmed the owned objects removed. |
+| Enforcing SELinux | Shared backing and dynamic overlay label/XML policy checks passed with SELinux enforcing. No witness/escalation was needed for the prospective runtime. |
+| Published base invariance | SHA-256, device/inode, size/mtime, publisher ownership/group, mode and SELinux context unchanged across parallel use and both cleanups. Passive monitoring observed three distinct ctime values; events can coalesce and do not attribute changes to a particular reader/process. |
+| Preservation | Older journals and foreign backend XML remained unchanged. Their resources were not cleaned or adopted. |
+
+The unchanged published-base SHA-256 was:
+
+```text
+7a082af358777731989a8c40c137da1843843eed68314a6737d9841b6c05d722
+```
+
+The final warm checks exercised the ordinary
+`scripts/test-run run --backend kvm --scenario <acceptance-scenario> <consumer-fixture>`
+interface with tester-generated fixtures. Exact invocations and producing
+fixture bytes remain in the digest-identified private bundle, not as new supported
+repository scenarios. No full cold rebuild was repeated for the final pair.
+
+### Open limits after acceptance
+
+- The pre-existing production unlocked admission/ledger-read boundary remains
+  unresolved; it was not introduced by this cache work.
+  It can race atomic manifest replacement; fixture start/close acknowledgements
+  stabilize the process tests but are **not a production fix**. Native success
+  does not remove that known limitation.
+- The earlier failed warm peer's exact changed identity field/writer remains
+  unproven: its snapshots omitted ctime. The final run demonstrates successful
+  use across observed metadata transitions, not retrospective causal attribution.
+- Older retained resources and unsealed operations remain retained. Empty
+  workers, preserved sources and this new pass do not authorize historical
+  cleanup, supervisor continuity substitution or frozen-profile refresh.
+- This does not qualify the full cold/off/cancellation/fault-injection,
+  controller/OS matrix, PostgreSQL scenario suite, GUI path or clean pinned
+  release. No maturity/production-readiness promotion is inferred.
+- Optional historical namespace-witness deployment/authorization is separate;
+  an already installed helper is left untouched. Final documentation/security
+  review and explicit commit authorization remain separate from test acceptance.
+
+## Profiled failed-create reconciliation checks
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_failed_create*.py' -v
+```
+
+Private temporary journals/files and mocked process/native boundaries cover
+original-create preservation, plan-only dry-run, gated-worker intent, journal/
+plan drift, cache/staging refusal, inode/mode/reference guards, pure unlink
+retry, uncertain RPC refusal, failed final-write lease retention, worker-before-
+allocator ordering and distinct terminal receipts. Inert source fixtures cover
+exact byte profiles, changed maps/bytes, no current-code fallback, symlinks,
+hardlinks/FIFO/mode guards, mid-read mutation, duplicate JSON and source drift.
+Test-only definitions cannot authorize a production source hash or path.
+
+Separately, all 35 reconstructed/preserved native producing texts matched the
+recorded digest-map entries in a read-only check. That is source-authentication
+evidence, not host qualification, live-resource proof or recovery acceptance.
+No retained-run manifest/admission/resource mutation was performed. The tester
+owns native read-only qualification and separately authorized apply after
+reviewer/security approval. Existing destroy-tail profiles remain frozen.
+Focused recovery regressions additionally assert graph-lock exclusion through
+final network observation/destroy/absence, namespace refusal before control or
+resource changes (including worker and parent settlement), and a real disposable
+Python child's early start while its parent still holds the resource lock.
+The child proves bounded handoff waiting before acquisition; all backend work
+remains mocked or absent, with no VM or retained-run mutation.
+Refusal-wire tests require exact closed codes/context, no stringification of
+exceptions, no private/native payload leakage, safe closed sinks and CLI
+forwarding of read-only `--dry-run --no-plan`. A successful no-plan fixture
+forbids manifest, plan and admission writes and preserves every existing file.
+Native read-only diagnosis can use that same supported no-plan path; unproven
+PID-1 namespace handles remain blockers, not fixture or fingerprint exceptions.
+
+## Optional namespace-witness and ledger inventory checks
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_namespace_witness*.py' -v
+python -B -m unittest discover -s tests -p 'test_isolated_retained_inventory.py' -v
+python -B -m unittest discover -s tests -p 'test_isolated_failed_create*.py' -v
+```
+
+The root observer is imported only as inert function definitions in tests; all
+root/proc/nsfs/sudo boundaries are mocked. No helper installation, sudo execution,
+root call, namespace mutation or backend observation occurs. Tests cover forged
+sudo identity, arbitrary requester/unknown ancestry, reused process births,
+credentials, pidfd exits, nsfs type/path drift, boot/nonce replay, malformed and
+oversized protocol, helper replacement/digest/modes, timeouts, exact fixed argv/
+environment, genuine mismatch without fallback and fresh explicit worker/parent
+policy binding. Source-pin checks bind the candidate to its documented SHA,
+not to an approved host deployment.
+
+Ledger-only tests preserve all existing files, forbid host-disk access/writes,
+refuse missing locks/temporary CLI state roots, and report missing history,
+unobserved identity and cross-boot/unknown evidence without deletion authority.
+The developer does not repeat the tester's live orphan inventory. Root/security
+review and explicit installation/invocation approval remain prerequisites to any
+real witness use; there are no automatic privileged updates or sudoers changes.
+Pipe-deadline regressions use disposable unprivileged Python children: one exits
+while stderr is a full unread blocking pipe; another has its ready stdin drained
+by a competing reader and must expire rather than block. A separate mocked
+EAGAIN case verifies retry without resetting the original request deadline.
+
+`test_isolated_namespace_witness_install.py` extracts the shipped launcher's literal
+bootstrap and executes its definitions only against private temporary fixtures.
+Destination constants and ownership are injected by tests only, never exposed
+as production arguments or environment overrides. Tests cover stable-source
+hashing, symlinks, unsafe owners/modes/hardlinks, directory rebinding, no-replace
+publication races, fsync/sealing order, identical inode-preserving reruns and
+post-publication durability failure. No sudo or privileged installation occurs;
+actual host deployment still needs administrator and security review.
+
+`test_isolated_namespace_witness_routing.py` uses relocated checkout paths with
+spaces and unrelated working directories. Host/base/venv steps are stubs;
+launcher sudo/Python commands and privilege branching are substituted only in
+private fixture copies. Tests cover default-all/KVM/Podman never installing the
+observer, obsolete environment values having no authority, host failure
+propagation, and the separate opt-in launcher's fixed isolated
+system-Python argv and literal stdin bootstrap without executing it as root.
+The routing tests and launcher Bash syntax check are registered in
+`scripts/test-scripts`; focused execution is:
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_namespace_witness*.py' -v
+```
+
+Normal installation is `./install.sh kvm` or `make install PROFILE=kvm`, without
+the observer. Separate opt-in installation is `scripts/install-namespace-witness`.
+Uninstall retains any machine-wide helper.
+No test grants sudoers/runtime NOPASSWD authority or performs actual installation.
+
+## Prospective managed-cache owned-resource checks
+
+Published-base hash regressions in `test_isolated_base_cache.py` use a
+deterministic two-thread barrier and real no-op chmod on a disposable 0444 base:
+only ctime changes during the interrupted read, while inode/size/mtime and bytes
+stay identical. Acceptance requires a second full stable expected hash. Other
+fixtures reject same-size byte mutation with restored mtime, inode replacement,
+mtime/security changes, read errors and unlimited metadata churn; mutable ISO
+reads remain strict. No real libvirt/customization is run.
+
+This reproduces a possible mechanism for the saved warm-peer failure, not its
+unrecorded native field/writer. Saved before/after snapshots omit ctime, and the
+producing guard did not report changed fields. Native causal attribution remains
+unproven; no expensive PostgreSQL/native retry is developer evidence here.
+
+`test_isolated_managed_owned.py` tests only mocked endpoint/process boundaries
+and private disposable ledgers. It covers protected 0666 compatibility sockets,
+explicit Unix legacy transport despite URI environment overrides, live original
+supervisor birth/pidfd ancestry, boot/namespace/storage/socket changes, daemon
+capability identity, active and persistent domain/network inventories, exact
+UUID references, unsupported/opaque/alias-dependent attachments, transient-only
+network deletion and endpoint-only receipts. Audited deterministic source/cache
+failures may seal `FAILED`; timeout, uncertain RPC, unknown exception and failed
+journal writes may not. Failed creates have no ready mapping or retry authority.
+Old generations cannot acquire this capability through cleanup.
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_managed_owned.py' -v
+```
+
+The developer does not invoke native libvirt, sudo, installers or aggregate
+tests. Cold-cache, warm-cache and parallel native acceptance remain the tester's
+responsibility; mocked checks are not host/platform qualification. Initial
+deployment assumes native-host execution and complete unfiltered authorized
+inventories through the multiplexed compatibility socket. Direct-only modular
+daemons and filtered authorization views are unsupported, not auto-configured.
+These mocked checks establish no runtime qualification for other platform or
+controller lanes. The bounded native record above separately identifies the
+actual guest/workload scope; it is not a complete host/guest platform matrix.
+
+Focused reviewer regressions also cover supervised guest-stop/start: the
+entire inspection/exclusivity/power-RPC sequence uses the recorded transport,
+and changed endpoint/original-supervisor bindings refuse before any inspection.
+All active and persistent network definitions are classified even with **no
+domains**; explicit forwarding devices, interface devices, opaque extensions and
+alias-dependent bridge modes refuse independently. Ordinary default NAT and
+unrelated address-only routes have positive fixtures. The closed XML profile
+does not claim support for arbitrary advanced DNS/NAT/portgroup extensions.
+Additional mocked regressions use a sanitized form of the recorded inactive
+`source network="itr-<24 hex>"` refusal: a shut-off persistent domain's plain
+different literal name may be disjoint without resolving a missing definition.
+Exact owned name/UUID/bridge, UUID-looking/invalid names, mixed or opaque sources,
+active/uncertain state and unsupported attachment forms still refuse. The same
+classifier runs before allocation and at teardown. These checks neither query
+native resources nor authorize rerunning a retained unsealed destroy.
+
+`test_isolated_private_pending.py` uses disposable private publications and
+ledger fixtures only. It covers disjoint stale/missing historical files without
+old-chain resolution, exact recorded path/device-inode denials, structural and
+preallocation refusals, changed candidate/publication or dead-supervisor
+refusals, shared builder/cleanup dispatch, and the narrow settled builder pending
+checkpoint. Generic stale-chain checks remain strict; a `FAILED` seal never
+overrides a relevant dependency. RPC or journal failures are not typed as
+settled pending refusals.
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_private_pending.py' -v
+```
+
+## Prospective original-image import regressions
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_image_import.py' -v
+```
+
+Copied-import tests use temporary bytes and mocked QEMU/libvirt/SELinux boundaries,
+never actual selected images. They cover the original normalized `image_path`
+shape, distinct persisted copied capability and unchanged role input; explicit
+NSS QEMU ownership as input only; raw alias/ancestor/owner/link/label/format/
+encryption refusal before allocation; inherited read-only descriptor probing;
+strict bounded copy, mutation/replacement/short/growth/corruption refusal;
+independent destination and hit digest checks; single-publication two-consumer
+locking and verified no-replace winners; source callback consistency; source,
+staging/image/metadata label and fsync errors; immutable publisher modes; backing
+only XML security; no original dependency after resolution; fresh source/new-key
+selection in a later generation; no run cleanup/shared-base GC. The developer
+must not copy actual source images or run native TUI/VM acceptance.
+Public context resolution, lifecycle create and guest-start fixtures also delete
+and rebind the original after resolution without bypassing the platform parser.
+Only authenticated existing copied generations qualify: admission/live-scope,
+whole effective-config and cache-provenance failures refuse, while new allocation
+and unauthenticated/direct resolution still require the actual original input.
+Sharing-policy regressions reject 0600, group-only and group-denied readable files,
+private/non-searchable ancestors, access/default ACLs, unreadable ACL evidence,
+unsupported remote filesystems, and permission revocation before publication or
+warm lookup. Search-only namespaces qualify without publishing input paths or
+private source provenance; v1/v2 copied-import records cannot be reclassified as v3.
+The v3 copied-cache epoch additionally tests strict full SELinux contexts,
+one-way monotonic observations (including parallel stale consumers), absent/
+replaced/reset or unsafe private ledgers, failed durable publication/update,
+unchanged-label ctime-only retry and mid-read label-change refusal. Original-source
+security, SHA and DAC remain strict. No real cache ledger is initialized by tests.
+Ancestor-directory relevance regressions create/remove unrelated sibling entries
+between qualification walks and during pinned reads and bounded fixture copying.
+Two event-synchronized source qualifiers share a protected parent without sleeps.
+The four causal fixtures first failed against the prior code (three errors and
+one failure), reproducing the exact ancestry sharing/identity refusal; they pass
+with directory ctime retained only as diagnostic evidence. These are disposable
+temporary bytes, not actual source images or native cache copies.
+Counterexamples still refuse ancestor inode replacement, raw symlink rebinding,
+UID/GID/mode or access/default ACL drift, unreadable ACL evidence, filesystem
+classification changes, and source-file changes including restored mtime or
+ctime-only drift. Diagnostics expose only field names, ancestor depth and phase.
+The schema/revisions remain v3; existing copied records/cache entries and frozen
+recovery evidence are not rewritten. Fully restored ancestor chmod/ACL ABA between
+checks and privileged stable-device/inode mount aliases are outside the cooperative
+trusted-writer/namespace guarantee; leaf and copied-base ledger rules stay strict.
+
+The earlier native pair's campaign 371 captured the ancestry refusal before any
+helper Run ID; campaign 372 passed its functional lifecycle and authoritative
+cleanup. Supervisor overlap was observed, but two-VM overlap was not established.
+The exact native changed component/field and actor were not captured: the
+deterministic sibling-ctime reproduction is consistent with that failure, not
+proof of its exact native cause or any other historical failure. The subsequent
+corrected pair below does not retroactively establish that missing field/actor.
+
+### Ancestor-fixed headless pair acceptance (2026-11-28)
+
+After separately authorized retained-admission release, **one** refreshed pair
+passed through canonical headless TUI execution with the actual roles:
+
+| Campaign | Scenario/controller | Functional result |
+|---|---|---|
+| 373, PostgreSQL Patroni | `kvm-rocky9-patroni-config`, Ansible Next | Create/prepare/converge/idempotence/verify/destroy passed; supervisor and aggregate exit 0. |
+| 374, firewall | `kvm-rocky9-idempotence`, Ansible Current | Create/converge/idempotence/verify/destroy passed; no prepare phase; supervisor and aggregate exit 0. |
+
+Both creates/destroys were sealed and helper generations cleaned: guests empty,
+network null, domain/network absent at the bound endpoint, writable overlays absent,
+workers/supervisors absent and leases freed. The admission gate was empty
+(`operations: {}`, `blocked: false`), canonical inspection exited 0, and TUI shutdown
+resolved with zero pending tasks. The preceding admission release had specific
+user authorization and a separate private receipt; this fix does not automatically
+release admission. All other old orphans remained untouched.
+
+The owned **supervisors overlapped**. Simultaneous running of both test VMs was
+**not established**: 20 event-triggered observations did not capture both.
+All 13 status snapshots were complete, with no observer errors and maximum query
+latency **10.94 ms**. This qualifies the two actual role lifecycles through the
+headless execution path, not simultaneous-two-VM acceptance or a full visual GUI
+test; the existing user GUI was left alone.
+
+The producing helper was the dirty four-file ancestor-fix working tree based on
+`ced76d9d2db4a1782d114bd71be8268bfdd0bc52`, with exact producing-source hash agreement.
+The preceding tester aggregate on that same implementation ran **810 tests, no
+failures/errors and two expected opt-in skips**. TUI source was clean at `ac2d300`;
+the PostgreSQL role was clean at `f7a244e`. The firewall role was based on `b63aebd`
+with pre-existing user changes **preserved**, not a clean checkout. Producing source
+bytes, original image SHA/security, settings and prior helper manifests were
+unchanged through the pair; atime is excluded from image preservation guarantees.
+Evidence/provenance remain private. These are source-snapshot-qualified results,
+not qualification of the base commit alone or a future clean helper commit.
+This documentation-only finalization reruns no tests or native attempts.
+
+Campaign 363's original-source TUI PASS/cleanup is Fedora 44 host evidence:
+raw `copy_unchanged:false` is preserved, with `content_DAC_unchanged:true`,
+`approvednormalizationobserved:true`, `fullcontextunchanged:false`. Actor/timing
+of normalization and complete ancestor metadata stability are not proven.
+The subsequent [campaign 364 v3 acceptance](#original-image-tui-v3-acceptance-2026-11-28)
+qualifies the actual original-image TUI path; campaign 363 remains historical v2
+evidence, not v3 ledger qualification.
+
+The following fixtures preserve the earlier **borrowed** import protocol contract,
+not the new CLI copied-import publication route:
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_image_import_owned.py' -v
+```
+
+These fixtures keep the original normalized `image_path` platform shape with
+no `_base_binding`. They cover creation-time import capability, source refusal
+before allocation, fresh source checks before publication/start, no old-journal
+adoption, unchanged direct normalization, private pending relevance with stale
+historical device claims, and fixed transport/dead-supervisor refusal. All
+qemu/libvirt boundaries are mocked; no native guest, retained state or dependency
+is changed. Native replay must use the actual original role/TUI image scenario,
+not the earlier ISO-derived cache fixtures. The recorded 2026-11-27 cache-pair
+pass does not qualify this subsequently extended import family.
+
+The import regression also rejects group-writable intermediate ancestry for
+both head and backing sources before allocation and during revalidation.
+Raw-edge fixtures cover original head aliases despite normalization, absolute/
+relative backing aliases initially resolving to trusted files, unsafe mid-chain
+aliases, protected multi-head chains, raw-edge spelling changes with unchanged
+canonical targets, missing raw evidence, cycles and inconsistent header identity.
+All header probes are mocked; there is no native image or source substitution.
+
+## Original-image TUI v3 acceptance (2026-11-28)
+
+Tester campaign **364** passed the actual original PostgreSQL TUI `image_path`
+scenario on the Fedora 44 controller, with current-only diagnostics **off**.
+The selected source, OS, role settings and original TUI path were not substituted
+with disposable ISO fixtures. Create, prepare, converge, idempotence (`changed=0`),
+verify and destroy passed. Supervisor cleanup was **SEALED**, the allocator lease
+was freed, domain/network/writable overlay were absent, worker sessions were zero,
+and TUI admission was clear.
+
+The tester's preceding aggregate on the **same implementation** ran 765 tests
+with no failures/errors and two skips. No aggregate or runtime tests were rerun
+for this documentation update. This is source-snapshot-qualified acceptance:
+the helper was the pending `update/managed-kvm-base-cache` working tree based on
+`27ba25d52dc7a6a851cedf5f6ae218620d9cf79d`, not that base commit alone or a release
+pin. Full producing-source bytes/maps were preserved privately. The role remained
+clean at `f7a244e`; a future commit must not be retroactively labelled the producing
+reference. The private independent final-checks document has SHA256
+`fd482fb68fc3f3bcaefc8cdd54c468c13a234d24d9fb3bd3c502a6bbf29e086d`.
+
+Copy facts are reported separately: `content_DAC_unchanged:true`,
+`approvednormalizationobserved:true`, `fullcontextunchanged:false`. The same v3
+epoch's ledger advanced during runtime, **before** the final observer; postruntime
+verification did not advance it further. The one-way `unconfined_u` to `system_u`
+normalization was observed, not a zero-context-change copy. Its actor/exact timing
+is unproven. Original source-file SHA, identity, DAC, full context, mtime and ctime
+checks were unchanged; atime is excluded. This does not claim every ancestor ctime
+was unchanged. Source facts/settings and unrelated retained runs were unchanged.
+
+The earlier, specifically authorized retained run was separately **SETTLED**
+through the supported operator acknowledgement/receipt, not manual database edits.
+Its receipt and literal original operations remain preserved; the original
+incomplete operation is not relabelled complete or PASS. All other old orphan
+runs remain untouched. The separately known production admission-read boundary
+remains open and was not introduced by this change. A namespace witness remains
+optional, not a default runtime prerequisite; no `NOPASSWD` grant is required.
+
+Bounds: no separate native power-RPC qualification, RHEL platform claim, Rocky 10
+or Fedora 43 acceptance, or release pin follows from this run. Campaign 363's full
+lifecycle PASS and raw v2 `copy_unchanged:false` retain their historical qualified
+meaning. Earlier ISO/cache evidence alone did not qualify the original TUI path;
+campaign 364 now does, within the bounds above.
+
+## One-run current-object settlement regressions
+
+```bash
+python -B -m unittest discover -s tests -p 'test_isolated_operator_tail.py' -v
+```
+
+These use disposable temporary file/journal fixtures and mocked proc/libvirt/
+worker boundaries, not the retained run. Coverage includes exact snapshot and
+target binding, replacement/hardlink/source-chain refusal, closed admission,
+structural stale/disjoint versus overlapping/malformed claims, leaderless
+sessions/PID reuse/proc visibility, changed endpoint/namespace/storage/daemon,
+domain/reference/network XML refusal, durable intent-before-gate, unlink/fsync/
+RPC uncertainty, receipt-before-lease ordering, unchanged original operations
+and unrelated journals. They are not native plan/apply acceptance. The tester
+owns reviewed native qualification and application under the documented
+cooperative/native-host assumptions; no developer resource operations are used.
+The specifically authorized native settlement has since completed with its
+separate supported receipt; see the [bounded acceptance record](#original-image-tui-v3-acceptance-2026-11-28).
+Review regressions additionally forbid implicit pool/volume resolver queries,
+check recorded PID reuse independently of UID filtering, detect embedded target
+arguments/qemu-storage clients, and invalidate plans on transitive comparison
+module changes before any mutation intent.
+Private authorization fixtures are synthetic, digest-pinned and kept in
+temporary private state. Modified, malformed, duplicate-key, unsafe-path and
+non-private profiles refuse; plan consent cannot approve another target.
+Synthetic portal-helper fixtures cover stable pre-run child/parent provenance
+and equal birth ticks, protected readable parent-executable checks, unconditional
+worker relationships despite root credentials, target/client/unknown-credential
+refusals, changed birth/parent/UID/proc identity and unreadable evidence. The
+classification is bound into the plan; drift refuses qualification/settlement
+before a parent receipt or lease release. Tests never inspect or signal a live
+portal helper and do not assert that its child executable is authenticated.
+
+## Failure diagnostics v1 focused regressions
+
+With the existing approved current controller, the focused developer check is:
+
+```sh
+.venv/ansible-current/bin/python -B -m unittest discover -s tests \
+  -p 'test_isolated_failure_diagnostics.py' -v
+```
+
+It mocks all backend, guest, process/signal and collection boundaries. Private
+disposable state checks cover ordering, sealed admission, original-exit
+preservation, skip/cancel paths, durable ready multihost targets, exact Podman/KVM
+ownership and transport arguments, bounded hanging/output cases, sanitization
+before private artifact writes and unchanged cleanup delegation.
+Integration regressions additionally pin the exact capability/profile digest and
+unchanged guest collector, verify default-off/success/signal paths and early Run ID
+stdout, reject mismatched capability requests before allocation, and require live
+managed authority before admission writes/signals. An execed worker establishes
+its own recorded transport; every raw diagnostics subprocess is immediately bound,
+including secondary libvirt probes. Endpoint/supervisor changes refuse without
+ambient fallback. Unsealed creates are never sealed for diagnostics; completed
+FAILED creates without ready instances skip collection. Local session uncertainty
+retains resources, while ordinary evidence/persistence errors preserve the original
+exit and still attempt authoritative cleanup. No frozen producing-source profile
+is refreshed. The v3 import/label ledger and existing stdout bridge are unchanged.
+These mocked tests alone do not establish native/backend acceptance. No new
+environments or dependencies are installed; the tester owns broader matrices.
+See the [v1 contract](docs/isolated-test-runs.md#optional-failure-diagnostics-v1).
+
+### Failure diagnostics v1 native acceptance (2026-11-28)
+
+The tester's final aggregate ran **799 tests with no failures/errors and two
+skips** on the same helper implementation subsequently qualified at runtime.
+No aggregate or native tests were rerun for this documentation update.
+
+Two distinct checks passed:
+
+- The actual original-role TUI plan with diagnostics **on**, for clean role
+  `f7a244e` and scenario `kvm-rocky9-patroni-config`, plus capability API agreement
+  on the exact profile digest. This did **not** repeat the full original
+  PostgreSQL lifecycle.
+- A controlled disposable owned-guest run through the supported `test-run`
+  interface: create, prepare, converge and idempotence passed; verify then
+  **deliberately failed**, preserving original exit **2**. Actual failed-unit
+  properties and a nonsecret journal marker were collected with status `ok`,
+  `remote_completion: observed` and no truncation. The artifact was private and
+  bounded, and the exact TUI reader/run-binding checks passed.
+
+Supervisor cleanup was **SEALED/clean**: lease freed, domain/network/writable
+overlay absent, worker sessions zero. Existing retained state/settings, original
+source, immutable copied base and v3 label ledger were unchanged. Fixture setup,
+not the read-only collector, supplied the controlled failed service.
+
+The producing helper was the dirty `update/managed-kvm-base-cache` working tree
+based on `97002cfc3ebe0b4371028b6cecbf2ef4fc97e12d`, including the eight diagnostics
+integration files; the base commit alone is not the tested reference. Producing
+source/provenance and controlled runtime evidence remain private. Subsequent
+documentation-only provenance updates do not create a new runtime result or
+retroactively qualify a future shared-helper commit. The final shared-helper
+commit and separate TUI pin updates are still pending.
+
+Pins remain exact: profile `systemd-failed-v1`, capability
+`failure_diagnostics:v1`, policy digest
+`fc454ca79cb83a34d133023a8fcb9a829e1421a6cc23670e77cbd79facc9efe1`,
+collector SHA256
+`36eff926b313cdad7ad332de21ae8ccd639a9e0eb17fac66a1f88aeba9a94880`.
+
+Bounds: Fedora 44 host only; no other-host or native Podman acceptance, GUI-history
+persistence claim, or full original PostgreSQL repeat. The supported supervisor
+collector plus TUI reader/binding path is qualified, not an entire GUI workflow.
+Provisioning SSH host-key authentication remains **unverified**; exact recorded
+domain/address ownership is not cryptographic guest-output authentication.
+Redaction remains best effort and artifacts remain sensitive; this is neither
+universal journal access nor a full security/remote-quiescence proof.
+Restricted journals/missing tools, timeout/unknown completion and local-worker
+uncertainty retain their documented partial/unavailable or retention semantics;
+this successful controlled run is not native acceptance of every negative case.
+
 ## Existing-generation guest proof
 
 With an already activated approved controller and this checkout's helper binding:

@@ -12,6 +12,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from fixture_umask import preserve_umask
 from unittest.mock import patch
 import uuid
 import xml.etree.ElementTree as ET
@@ -276,6 +277,7 @@ class StandardLifecycleTests(unittest.TestCase):
                 standard.apply(self.args, self.store)
             mutation.assert_called_once()
 
+    @preserve_umask
     def test_cli_requires_explicit_profile_exclusive_modes_and_exact_acceptance(self):
         from isolated_runs import context
         common = [

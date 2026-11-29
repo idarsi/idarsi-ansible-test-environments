@@ -27,8 +27,13 @@ class PortableParserLayoutTests(unittest.TestCase):
                 destination.mkdir(parents=True)
                 shutil.copy2(repository / "examples" / name / "molecule.yml", destination)
             (root / "tests").mkdir()
-            for name in ("config_bridge_fixture.py", "test_isolated_safety.py", "test_isolated_guest_control.py"):
+            for name in (
+                "fixture_umask.py", "config_bridge_fixture.py",
+                "test_isolated_safety.py", "test_isolated_guest_control.py",
+            ):
                 shutil.copy2(repository / "tests" / name, root / "tests" / name)
+            self.assertTrue((root / "tests/fixture_umask.py").is_file())
+            self.assertFalse((root / "scripts/isolated_runs/fixture_umask.py").exists())
             environment = {
                 key: value for key, value in os.environ.items()
                 if key != "VIRTUAL_ENV" and not key.startswith(("IDARSI_", "MOLECULE_"))

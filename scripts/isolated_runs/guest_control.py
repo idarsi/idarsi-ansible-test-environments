@@ -8,7 +8,7 @@ import sys
 import uuid
 import xml.etree.ElementTree as ET
 
-from . import admission
+from . import admission, managed_owned
 from .backends import Backend, REPO
 from .discovery import VIRSH, command, libvirt_networks
 from .network_references import owned_bridge
@@ -16,6 +16,7 @@ from .processes import spawn, stop_workers
 from .state import RunError, lock
 from .storage_references import (
     assert_owned_domain_unused, assert_pending_unused, image_chain, validated_chain, xml_evidence,
+    eligible_private_disk, private_pending_claims,
 )
 
 PROTOCOL = "owned-kvm-v1"
@@ -274,7 +275,13 @@ def inspect_domain(backend: Backend, guest: dict) -> str:
 def execute(store, data: dict, operation: dict) -> dict:
     """Caller holds resources; graph lock bounds validation and exact-UUID RPC."""
     validate_intent(operation)
-    backend = Backend(store, data)
+    return _execute(Backend(store, data), operation)
+
+
+@managed_owned.backend_scope
+def _execute(backend: Backend, operation: dict) -> dict:
+    """Bind every inspection, secondary query and power RPC, not only deletion."""
+    data, store = backend.data, backend.store
     if data["context"].get("libvirt") != "qemu:///system":
         raise RunError("Unsupported libvirt context")
     guests = [g for g in data["guests"] if g.get("logical") == operation["guest"]]
@@ -287,6 +294,20 @@ def execute(store, data: dict, operation: dict) -> dict:
         desired = "shut-off" if operation["action"] == "guest-stop" else "running"
         changed = before != desired
         if changed:
+            binding = data.get(managed_owned.KEY, {})
+            if desired == "running" and binding.get("protocol") == managed_owned.COPY_PROTOCOL:
+                platforms = [p for p in data["config"]["platforms"] if p.get("name") == operation["guest"]]
+                if len(platforms) != 1:
+                    raise RunError("Copied image guest-start platform changed")
+                managed_owned.copied_platform(data, platforms[0], backend.storage)
+            if desired == "running" and binding.get("protocol") == managed_owned.IMPORT_PROTOCOL:
+                platforms = [p for p in data["config"]["platforms"] if p.get("name") == operation["guest"]]
+                if len(platforms) != 1:
+                    raise RunError("Local-image guest-start platform binding changed")
+                if managed_owned.is_import(data, platforms[0]):
+                    managed_owned.verify_import(data, platforms[0], backend.storage)
+                elif not platforms[0].get("_base_binding"):
+                    raise RunError("Unsupported local-image guest-start source kind")
             command(VIRSH + ["destroy" if desired == "shut-off" else "start", guest["id"]], timeout=60)
         if inspect_domain(backend, guest) != desired:
             raise RunError("Guest power transition was not confirmed")
@@ -302,7 +323,19 @@ def assert_exclusive(backend: Backend, guest: dict) -> None:
     active = command(VIRSH + ["list", "--uuid"]).splitlines()
     persistent = command(VIRSH + ["list", "--all", "--persistent", "--uuid"]).splitlines()
     for disk in backend.disks(guest):
-        assert_pending_unused(backend.store, data["context"], data["id"], disk)
+        if data.get(managed_owned.KEY, {}).get("protocol") == managed_owned.COPY_PROTOCOL:
+            # inspect_domain and the live transport scope already prove the
+            # exact owned guest. Power control grants no unlink authority;
+            # dynamic libvirt DAC may currently own the running overlay.
+            if not eligible_private_disk(
+                backend.store, data["context"], data["id"], guest["id"], disk, backend.storage.root,
+            ):
+                raise RunError("Copied import control requires original private publication")
+            for claim in private_pending_claims(backend.store, data["context"], data["id"]):
+                if claim["path"] == disk["path"] or (claim["device"], claim["inode"]) == (disk["device"], disk["inode"]):
+                    raise RunError("Copied import control has a pending private-disk dependency")
+        else:
+            assert_pending_unused(backend.store, data["context"], data["id"], disk)
         for identity in command(VIRSH + ["list", "--all", "--uuid"]).splitlines():
             if identity == guest["id"]:
                 continue

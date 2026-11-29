@@ -1,5 +1,188 @@
 # Shared direct and supervised test runs (experimental)
 
+## Consolidated implementation contract
+
+Older config-bridge and native-guest branch histories are retained without
+reactivating superseded guest, startup, diagnostics or ownership interfaces.
+Legacy retained-tail operations are history only: no command, module or profile
+is introduced by consolidation. Current strict absence checks, managed ownership
+and startup receipts remain authoritative; no frozen source hashes or historical
+evidence are adopted or refreshed.
+
+Config-bridge JSON failures report only an `empty`/`malformed` category and
+numeric character count, zero-based parser position and one-based line/column.
+Raw responses and decoder text are not emitted. Warning prefixes, extra JSON,
+BOM and ANSI contamination remain errors, not repairable input. Response
+stdout/stderr isolation, Run ID framing and existing validation are unchanged.
+See the [protocol checks and source-qualified consolidation result](../TESTING.md#consolidated-helper-history-and-config-response-protocol):
+tester-reported `make validate` passed 937 tests with two expected skips against
+the baseline plus pending changes, before the documentation-only result update.
+This is not clean final-commit, full Molecule, native VM or GUI qualification;
+history preservation itself grants no runtime or cleanup authority.
+
+## Optional failure diagnostics v1
+
+`test-run run --failure-diagnostics` explicitly selects the only supported
+profile, `systemd-failed-v1`; omission is fully backward compatible and default
+off. No arbitrary profiles/commands or role metadata are accepted. Consumers must
+require explicit risk acceptance in each immutable run preview; CLI help discloses
+the privacy and KVM SSH risks. The original-role TUI plan/capability API and
+controlled-runtime TUI reader/run binding have been qualified as described below;
+final shared-helper publication and separate TUI pin updates remain pending.
+
+Scenario-context advertises:
+
+```json
+{
+  "failure_diagnostics": ["failure_diagnostics:v1"],
+  "failure_diagnostics_profiles": {"systemd-failed-v1": "fc454ca79cb83a34d133023a8fcb9a829e1421a6cc23670e77cbd79facc9efe1"}
+}
+```
+
+The profile digest is SHA256 of Python's canonical `json.dumps(POLICY,
+sort_keys=True).encode()` in `isolated_runs/diagnostics.py`, matched by the
+consumer's identical fixed policy. The immutable preview and persisted cell/run
+context include profile/digest. Requesting collection from an old/mismatched
+helper must fail before test-worker launch; do not silently fall back. Publish
+the reviewed helper first, then record its final commit SHA in consumer pins;
+that SHA/pin update is intentionally pending review. No role-repository edits,
+new environment or dependency installation are part of this feature.
+
+### Supervisor ordering and failure semantics
+
+After an **ordinary nonzero** original Molecule exit (not success, signal death
+or operator cancellation), the supervisor:
+
+1. Preserves the original exit. For recorded managed-owned generations, validates
+   original-live-supervisor/endpoint authority and its explicit bound daemon entry
+   probe **before any admission write or worker signal**. Then closes/drains
+   mutation admission and verifies sealed mutations using existing barriers.
+2. Settles the original registered worker's entire local host session. Unknown
+   local settlement retains the existing guards/resources/lease.
+3. Snapshots durable `instances_ready`-bound owned guest IDs into the diagnostic
+   request. Supervised Molecule destroy can already have cleared the disposable
+   instance mapping: the final inventory is never the source of target identity.
+4. Starts one separately journalled/gated **read-only** diagnostic worker using
+   existing process ownership. Its authorization does **not** reopen mutation
+   admission or append a fake mutation completion seal.
+5. Settles every local diagnostic session/transport before normal cleanup,
+   preserving all existing cleanup ownership/absence checks. Cancellation starts
+   no new collector; accepted work is settled before cleanup.
+
+No ready create means no collection. Collection/persistence failure is nonfatal
+to the original failure exit and does not authorize or suppress cleanup.
+Authority failure, uncertain diagnostic-worker launch or unsettled local sessions
+are different: they retain resources/lease without attempting deletion. Ordinary
+evidence loss still attempts ordinary authoritative cleanup, which independently
+rechecks its barriers; diagnostics never manufacture completion/FAILED seals.
+Remote read-only completion is separate from local settlement: timeouts are
+partial, `remote_completion: unknown`, not remote quiescence claims. Once host
+workers are settled, existing guarded cleanup can delete already-owned guests
+without remote command exit proof. The guarantee is only **before supervisor
+resource deletion**, not before every playbook/scenario cleanup action.
+
+### Fixed collector and transport boundaries
+
+The fixed trusted guest Python helper receives only structured stdin variables.
+No `shell=True`, local shell interpolation or unit arguments embedded in remote
+shell text. The SSH remote command is a fixed string; Podman receives argv.
+Discovery is limited to four failed systemd services with unit names matching
+`[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}\.service`. Unsupported names are skipped.
+Only `Id`, `LoadState`, `ActiveState`, `SubState`, `Result`, `ExecMainCode` and
+`ExecMainStatus` are read using `systemctl show`. Journals are selected-unit,
+current-boot only, from validated run start through collection time, at most
+100 lines/service. No `systemctl status`, Environment/ExecStart, full journals,
+file tails, AVCs or PID contexts in v1.
+
+Budgets: 64 KiB/item, 1 MiB total durable report, 30 seconds total collection,
+five seconds per operation, guest `timeout --signal=TERM --kill-after=2s 5s`,
+bounded local pipes/remaining deadline. Missing Python/timeout/systemd or journal
+permissions produce unavailable/partial evidence, never installs, sudo,
+privilege escalation or a fallback transport.
+
+Rootless Podman validates the pinned local context, **full container ID** and
+ownership label; names are not a fallback. KVM validates recorded domain UUID
+and run ownership metadata, then the ready provisioning address/user/key.
+It reuses existing provisioning SSH trust only:
+`StrictHostKeyChecking=no`, `UserKnownHostsFile=/dev/null`. **This does NOT
+authenticate the host key.** Evidence is attributed to a recorded target, not
+cryptographically verified. Agent/X11 forwarding and connection sharing are
+disabled, with noninteractive connection timeouts. No new host-key binding,
+QEMU-agent route or host privilege is introduced.
+
+Each execed managed diagnostic worker establishes its **own**
+`managed_owned.transport(recorded_binding, Storage())`, including the explicit
+daemon entry probe; parent context variables do not survive exec. Immediately
+before every host diagnostics `Popen`, `managed_owned.command_binding` revalidates
+the original live authority and binds libvirt to the recorded protected endpoint.
+Secondary probes cannot fall back to an ambient connection. The worker verifies
+its accepted profile/digest, journalled session and exact durable ready/owned
+target snapshot before collection. Copied-import records are structurally
+validated without reopening the original input or advancing a copy-label ledger
+on this failure/uncertainty path; existing public copied-context resolution remains
+copy-only. No diagnostic path changes source settings, labels or guest files.
+
+Collection runs as the ready provisioning user, **not** Ansible become/root.
+Journal restrictions or missing Python/systemd/timeout produce partial/unavailable
+evidence without guest sudo, group changes, installs or escalation. An empty failed
+service list is not guest-health proof. The current-boot time window is bounded;
+wrong guest time/clock skew can yield invalid/unavailable or incomplete evidence.
+Killing host SSH does not prove remote completion; even the guest timeout wrapper
+does not prove every remote grandchild exited. Unknown remote completion of this
+fixed read-only collector alone does not prevent ordinary authoritative VM cleanup,
+but unknown local worker settlement remains a hard retention barrier.
+
+### Retained evidence is never cleanup authority
+
+Artifacts remain after guest cleanup under the private run journal:
+`RUN_UUID/diagnostics/systemd-failed-v1.json` (`0700` directories, exclusive
+no-follow `0600` file). Redaction and terminal sanitization precede all evidence
+persistence/UI use, including failure details; raw transport stderr is discarded.
+**Redaction is best effort. Journals can contain unrecognized secrets.** Opt in
+only when that risk is acceptable. Artifacts remain sensitive and private even
+after sanitization; there is no automatic upload.
+
+The bounded manifest binds helper revision/tool/collector identity, fixed profile
+digest, run UUID, role revision+dirty state, logical guest/exact backend ID,
+timestamps, original exit, item status/truncation, transport trust
+(`provisioning_ssh_unverified_host_key` or `owned_local_podman`) and remote
+completion (`observed`, `unknown`, `not_started`). Unavailable Git provenance is
+explicitly null, never invented. A concise worker-log artifact reference is not
+an instruction to open arbitrary paths. Consumers must derive the fixed private
+path, reject symlinks/traversal/nonregular/shared/oversized/malformed artifacts,
+verify request/owned-target provenance, and retain a separately sanitized report
+at the exact campaign/cell/execution token. Those TUI changes/pins are coordinated
+separately. Reports never grant cleanup authority.
+Already cleaned guest evidence is unrecoverable; this is not retrospective
+collection.
+
+Focused mocked tests and subsequent bounded native diagnostics qualification
+passed. On Fedora 44, an actual original-role TUI diagnostics-on plan/capability
+check agreed on the exact digest; it did not repeat the original PostgreSQL run.
+A separate controlled owned-guest run passed create/prepare/converge/idempotence,
+then deliberately failed verify while preserving original exit **2**. Actual
+failed-unit properties and a nonsecret journal marker were retained privately
+with status `ok`, observed remote completion and no truncation. Exact TUI
+reader/run-binding checks passed. Supervisor cleanup was SEALED/clean, the lease
+was freed, domain/network/writable overlay were absent and workers were zero.
+Existing retained state/settings, original source, immutable copied base and v3
+ledger were unchanged.
+
+This qualifies the supported supervisor collection and TUI reader/binding path,
+not GUI-history persistence, a full original PostgreSQL repeat, other hosts or
+native Podman. Provisioning SSH still has **unverified host-key authentication**;
+redaction remains best effort, not universal journal access, cryptographically
+authenticated guest output or a full security/remote-quiescence proof.
+The [source-qualified native record](../TESTING.md#failure-diagnostics-v1-native-acceptance-2026-11-28)
+separates the tested dirty helper from the pending final commit/TUI pins and
+records the tester's 799-test aggregate (two skips).
+
+Earlier lifecycle records, including copied-import campaigns 363/364, remain
+historical evidence, not diagnostics qualification by themselves. The fixed
+collector bytes and policy are unchanged from the selected donor integration.
+The collector SHA256 is
+`36eff926b313cdad7ad332de21ae8ccd639a9e0eb17fac66a1f88aeba9a94880`.
+
 ## Interrupted network-tail recovery
 
 Use the **original canonical helper and original activated controller**, never
@@ -603,6 +786,334 @@ flock/fsync semantics. Multiple runner users require a coordinator not provided
 here. External tools can race allocation; do not independently allocate
 overlapping networks while tests are running.
 
+Ordinary libvirt network discovery uses a bounded **whole inventory** read:
+canonical unique UUID set A, every definition with matching scalar UUID/name and
+valid existing IPv4 subnet/route semantics, then UUID set B. Only A=B returns the
+complete pass. Set changes discard every collected definition and restart, with
+at most **three passes in 60 seconds total** and no retry sleeps. Each subprocess
+is capped by the remaining deadline and the existing 60-second command timeout;
+time spent revalidating command bindings (including nested probes) consumes the
+same deadline. Exhaustion fails closed, before allocation publishes a run/lease.
+
+The sole command-error retry is a structured nonzero virsh failure with the known
+C-locale UUID-specific network-not-found form for the exact queried UUID, followed
+by a successful fresh list independently confirming that UUID absent. That also
+discards the entire pass; it never returns a partial inventory or treats errors
+as empty discovery. UUID/schema/identity/addressing errors, authentication or
+connection failures, missing tools, timeouts, localized/unknown errors and failed
+confirmations remain fatal even if a later inventory might omit the UUID.
+Only these classified calls force `LC_ALL=C`/`LANG=C`, preserving the approved client
+environment and existing `command_binding` endpoint/live-authority checks on every
+attempt/confirmation. Other commands retain their default locale/timeout behavior.
+Typed error argv/status/stderr are private internal facts; the legacy error string
+is preserved, while its representation omits private arguments/stderr.
+
+Injected restricted recovery runners retain their authenticated argv-only
+interface and existing timeout/environment policy: one strict A/dump/B pass,
+no locale assumptions, error reclassification or retry. An opaque runner cannot
+have its internal subprocess timeout reduced through this interface; this patch
+does not claim the ordinary remaining-time subprocess cap for those runners.
+Their failures or changing sets refuse, not fall back. No frozen recovery source
+profile is refreshed. Ownership/cleanup callers still require complete discovery.
+
+Equal UUID sets are a stability check, **not** an atomic global network snapshot:
+external tools can change XML in place without changing UUID membership. Existing
+cooperative host assumptions and allocator/manifest subnet leases still apply.
+No graph lock or lock-order change is added by discovery. It grants no
+NULL-reservation release, stderr-based TUI adoption or authority over an existing
+admission token. Optional prospective startup receipts are a separate contract.
+
+### Prospective startup request receipts v1
+
+Scenario-context advertises `startup_requests: ["startup_requests:v1"]`.
+`test-run run --startup-request NONCE ...` accepts only a fresh 32-lowercase-hex
+nonce, never a caller-selected generation UUID. The optional wrapper durably
+journals before the decorated run's validation/source/discovery. Existing default
+execution and the first flushed `Run ID: ...` stdout line remain unchanged.
+`test-run inspect-startup NONCE` is read-only: no initialization, locking, repair,
+backend/process queries or writes. The shared API examples are
+[`tests/fixtures/startup_requests_v1.json`](../tests/fixtures/startup_requests_v1.json).
+
+Private storage is `.startup-requests/NONCE/` under the ordinary private Store
+root: publisher-owned 0700 directories, exclusive no-follow 0600 `.lock` and
+`request.json` files (regular files must have one link; directories need not).
+The stable noninheritable entry lock is held for the invocation, never replaced,
+reopened for writing or used as a peer lock. The protocol adds no graph lock.
+Its allocator hook follows entry-lock -> existing allocator-lock order, never the
+reverse. New parent/nonce entries are directory-fsynced; JSON uses exclusive
+temporary files, file fsync, atomic replace and containing-directory fsync.
+No nonce reuse, resume, GC, old-context adoption or manifest-schema change occurs.
+
+Request JSON has exactly `schema` (`idarsi.startup-request/v1`), `nonce`, `binding`,
+`generation`, `state`, `reason`. Binding is independently derived: exact current
+UID, canonical helper repository and `scripts/test-run`, canonical **sys.prefix**
+(not the resolved Python executable), canonical role, backend and scenario.
+The generation is helper-generated before allocation. States are
+`starting -> allocation_commit_started -> allocated`, or
+`starting -> failed_no_allocation`; reason is null except the latter's fixed
+`startup_failed`. The allocator sets in-memory uncertainty **before attempting**
+the commit-marker publication, which must succeed before any generation/workdir/
+manifest publication. Any failure from that attempt onward forbids a no-allocation
+terminal, even if the last readable record is still `starting`.
+
+Only synchronously attributed precommit failure after stack unwinding may publish
+`failed_no_allocation`, after fresh exact-generation ENOENT. A private matching
+`terminal.json` receipt is created only after terminal `request.json` directory
+fsync succeeds; inspection requires it. Visible terminal JSON with a missing,
+partial or invalid receipt is not absence authority. A complete receipt witnesses
+the **already successful terminal-request fsync** even before its own final fsync;
+if a crash loses that witness, later inspection fails closed. It does not assert
+that every final receipt syscall returned successfully. Preallocation may have written shared
+image-cache artifacts: the proof is **no run allocation**, not no filesystem work.
+Initialization/canonicalization failure before a durable journal remains unknown.
+
+Inspection returns the exact fixture's `idarsi.startup-inspection/v1` shape:
+request identity/state/reason plus `outcome` and `generation_absent`.
+`no_allocation` requires the valid terminal/receipt and fresh exact-generation
+directory ENOENT (`generation_absent:true`). A valid normal manifest with matching
+UUID/UID/role/backend/scenario yields `generation`, including recovery after a lost
+allocated-journal update. Valid nonterminals without a committed manifest yield
+`pending`. **Both generation and pending use `generation_absent:false`**; pending
+does not infer process death or safe release. A concurrent inspector may read an
+old complete `starting` record and then find the committed manifest: that is
+`generation`, not absence. An `allocated` record with a missing manifest, terminal/
+generation contradictions, unsafe entries, binding/schema mismatch, duplicate
+keys, nonfinite or over-64-KiB JSON, or uncertain absence yield nonzero inspection
+with no authority. ENOTDIR/EACCES/I/O errors never count as ENOENT.
+
+All paths are descriptor-relative and no-follow with pinned ownership/mode checks.
+Readers take no lock; old complete atomic snapshots may conservatively remain
+pending. Trusted cooperative same-UID publishers and local reliable flock/fsync
+filesystems remain assumptions, not a hostile-writer or network-filesystem
+durability claim. Receipts grant no resource cleanup authority. Existing NULL
+reservations, admission tokens and old generations without journals gain no new
+authority; there is no stderr/PID/adjacent-generation fallback. The later bounded
+native qualification below does not extend this protocol to historical journals
+or reservations.
+
+### Non-authoritative startup debug v1
+
+An invocation using `--startup-request` also keeps a best-effort in-memory trace
+and attempts one completion-time publication of private
+`.startup-requests/NONCE/debug.json`. This is **diagnostic only**. Failure to record,
+encode or persist it cannot change the original exit/exception, startup request,
+terminal witness or admission. An existing debug artifact is not replaced.
+Failure to import the optional diagnostic sink disables tracing only; core
+allocation/recovery imports and authenticity validation still fail closed.
+Legacy runs without a startup nonce create no debug artifact. There is no new GC,
+automatic forensic deletion, upload or automatic TUI debug RPC.
+
+`test-run inspect-startup-debug NONCE` explicitly reads the existing artifact.
+It creates/repairs nothing, takes no locks and performs no backend/process or
+authoritative-manifest inspection. Existing private no-follow/owner/mode/single-link
+file checks apply; binding/nonce/generation must match the validated startup request.
+Missing, unsafe, corrupt, mismatched or oversized data gives a nonzero result, not
+a successful object. Duplicate keys and all nonfinite numbers, including numeric
+overflow, refuse. The JSON artifact/output is at most **65,536 UTF-8 bytes**
+(the output budget includes its newline).
+
+The exact schema is `idarsi.startup-debug/v1`, `kind: diagnostic`, plus `nonce`,
+the existing seven-field `binding`, `generation`, `producer`, `first_failure`,
+`events`, `dropped_events`. No authority outcome or absence flag is added.
+The ring retains at most the last **32 events**; evictions increment the dropped
+counter. Sequence numbers start at 1 and increase, elapsed milliseconds are
+monotonic, and counters are non-boolean integers bounded by 2^31-1. The first
+observed `network_inventory_failed` or `startup_failed` event remains separately
+preserved even after ring eviction. Successful network retries do not set it.
+Missing events/first failure are not success, health, quiescence or absence proof.
+
+Only fixed event codes and exact allowlisted facts are retained: startup/discovery
+entry and completion, numbered network passes/retries/failures, commit attempt,
+manifest commit, identity emission, startup failure, completed no-allocation
+publication and receipt-publication failure. Stages and reason/error classes are
+finite enums selected at explicit code boundaries or by exception type, never
+parsed from error text. No stderr, exception text, environment, full argv, XML,
+raw image path or serialized code bytes are retained. Paths occur only in the
+existing binding. This is a parent-invocation trace, not complete worker history.
+
+Producer metadata has exact kind `loaded_code_subset`, Python implementation/
+version, `marshal.version`, serialization `marshal-code-v1`, and sorted unique
+`helper_startup` / `network_inventory` function entries. Their SHA256 values hash
+`marshal.dumps(function.__code__, marshal.version)` for the loaded startup wrapper
+and `libvirt_networks`, cached process-locally when available. Only hashes persist.
+This interpreter-specific **partial loaded-code subset** is not Git/disk HEAD
+provenance, repository attestation, a full dependency/tool identity or release pin.
+It adds no authority to either the trace or an existing NULL reservation.
+
+### Optional Molecule progress context v1
+
+This internal diagnostic adapter is opt-in, not lifecycle/admission authority or
+a public cross-version Molecule hook. Ordinary managed execution still launches
+exactly `molecule test --scenario-name SCENARIO`. The four opt-in settings are:
+
+- `IDARSI_PROGRESS_PROTOCOL=1`
+- `IDARSI_PROGRESS_DIRECTORY`: an existing absolute UID-owned private 0700 channel
+- `IDARSI_PROGRESS_EXECUTION`: the parent's 32-lowercase-hex execution token
+- `IDARSI_PROGRESS_CALLBACK_DIRECTORY`: an absolute trusted TUI-distributed
+  callback directory, with protected plugin and adjacent support files
+
+For new managed execution, `IDARSI_RUN_ID` comes from the helper's actual allocated
+generation, never a telemetry-selected UUID. Null helper bindings are permitted
+only by an explicit legacy reader/validator binding, not new managed opt-in.
+The approved controller binding is unchanged. Valid opt-in selects its lexical
+`VIRTUAL_ENV/bin/python3 scripts/progress-molecule test --scenario-name SCENARIO`
+inside the existing journalled, start-gated worker. It never resolves the Python
+symlink to a system interpreter. Invalid opt-in retains ordinary managed
+execution, not direct fallback; telemetry is unknown. No new managed capability
+is mandatory, and old helpers may simply provide no correlated telemetry.
+
+The entry calls the installed `molecule.shell.main` once, retaining Molecule's
+own CLI, sequence, results and exceptions. Instrumentation requires exact
+Molecule versions **6.0.3 or 26.8.0** and qualified signatures before dispatch;
+other versions/shapes run the installed CLI without hooks. Narrow wrappers
+observe `execute_scenario`, `execute_subcommand` and `AnsiblePlaybook.execute`;
+there is no tracing, subprocess monkeypatch, action splitting or reconstructed
+Molecule sequence. Nested/concurrent instrumentation is unsupported and becomes
+unknown, never serialized into invented ordinals.
+
+The normal scope captures the actual resolved 1–32-action sequence. Duplicate
+actions remain distinct occurrences; missing-playbook/no-Ansible actions still
+advance the normal cursor. Each dispatch must match the **exact next action**,
+not a forward name search. Failure cleanup after that scope has kind `cleanup`
+with null index/occurrence, never the normal plan's final ordinal. Unknown or
+oversized plans disable correlation rather than truncate a false complete plan.
+
+The parent alone publishes registry `000.json` through exclusive `000.tmp`,
+retaining a noninheritable no-follow directory descriptor. The fresh channel
+must be unused; existing/unsafe artifacts are refused, not overwritten or
+garbage-collected. Files are UID-owned, single-link, 0600 regular files, bounded
+to 16 KiB each, 128 files and 2 MiB overall. Publication is atomic; private
+metadata is diagnostic only, not a crash-durable receipt. Strict JSON rejects
+duplicates, nonfinite/overflow numbers, unknown keys and oversized input.
+
+The exact registry fields are `version:1`, `execution_token`, `helper_uuid`,
+`scope_id`, `sequence`, `state`, `actions`, `current`, `invocations`. A single
+32-hex scope latches the worker; sequence is a non-boolean integer from 1 through
+2^31-1. State is `active`, `finished` or `unknown`; terminal scopes cannot revive.
+Current is null or exactly `{kind,action,index,state}`; invocation entries are
+exactly `{slot,invocation_id,occurrence,kind,state}`. Kind is `normal`, `cleanup`
+or `unknown`; action is an allowlisted action or null; only normal occurrences
+have a 1-based index matching `actions[index-1]`. Entry state is `active`,
+`returned` or `raised`, not an assertion of task success. There are no task/host
+names, paths, environment or result payloads in the registry. Canonical examples
+and rejection vectors are the
+[shared fixture](../tests/fixtures/progress_context_v1.json).
+
+Before each actual Ansible playbook execution, the parent assigns a unique
+32-hex invocation token and never-reused slot 001–063 and **successfully publishes
+the active binding before injecting child telemetry**. Multiple invocations in
+one occurrence retain separate slots/tokens. Invocation 64 and later executes
+normally without telemetry; current correlation becomes unknown/null, never a
+reuse of slot 63. Prepublication failure calls the original execution with its
+unmodified environment. Later publication failure cannot replace an original
+exception, interrupt, exit or return. Wrappers and temporary environments are
+restored in `finally`; diagnostic-only failures are contained, not core execution.
+
+The bridge copies the fully resolved `AnsiblePlaybook._env`, after Molecule's
+migration/verifier overrides. It uses the selected controller's installed
+Ansible config resolver against that environment and the child's effective
+working directory/config. It adds the trusted callback path and `idarsi_progress`
+without replacing stdout, other enabled notification callbacks, search paths or
+unrelated settings. Explicit path strings retain their relative/home semantics;
+config/default paths come from Ansible. Raw `provisioner.env` and `ansible.env`
+are never merged by this adapter. Temporary process environment/cwd changes for
+resolution are restored before original execution. No TUI application module
+or arbitrary callback code is imported by the shared bridge.
+Templated callback defaults receive a fresh effective `ANSIBLE_HOME` context,
+not cached parent constants. Legitimate tagged config strings/lists normalize
+to plain values only at this API boundary; wire validation remains strict.
+Unresolved templates or invalid config values disable injection without partially
+changing the original child environment.
+
+Child additions are the four parent settings plus `IDARSI_PROGRESS_INVOCATION`
+and canonical decimal `IDARSI_PROGRESS_SLOT`. There is **no phase environment**.
+The separately maintained TUI callback must use its `reserve_bound` API with
+that exact slot/token. Callback Snapshot V1 is unchanged: phase stays empty and
+whole-phase total stays null; only a successfully correlated parent registry
+may enrich the phase. No callback slot number, task identity, playbook path,
+human banner or elapsed time is phase authority.
+
+### Progress bridge qualification and remaining boundary
+
+The tester reported **936 shared tests, zero failures/errors, two expected opt-in
+skips in 27.945 seconds**, and a passing actual-controller bridge gate. The
+focused bridge/config-API suite passed 51 tests and review/security passed.
+The qualified versions were Minimum Python 3.9.25/Core 2.15.13/Molecule 6.0.3,
+Current Python 3.12.16/Core 2.20.8/Molecule 26.8.0, and Next Python 3.14.10/
+Core 2.21.3/Molecule 26.8.0. This remains an internal version-gated adapter:
+ordinary managed default argv and unknown-telemetry fallback are unchanged.
+
+Source qualification is base `af3bf019b071146ef72c7a4d00d29c1c06df8e88`
+**plus seven pending bridge files**, not clean HEAD or a release pin. Gate-time
+source maps were unchanged; production/test bytes also remained unchanged during
+the subsequent documentation-only finalization. No historical profile hash was
+refreshed.
+
+Disposable unmanaged localhost fixtures exercised the real optional entry,
+installed Molecule/Ansible dispatch and private parent correlation on all three
+controllers. The actual twelve-action sequence retained duplicates and missing
+playbook occurrences, with converge/idempotence correctly bound at 7/12 and
+8/12; static logical completion counts were 7/5/1. Dynamic includes did not turn
+a loaded prefix into an exact whole-phase total: callback estimates stayed
+null/unknown. Host/loop terminal results did not prematurely increment counts.
+Effective callback defaults/custom paths, legacy settings, stdout, other enabled
+notifications, verifier overrides and native configuration precedence survived
+additive injection. Minimum's modern-only and both-section configurations remain
+unsupported: bridge and native baseline both exit 1 before dispatch.
+
+Deliberate failures preserved native Molecule exits (Minimum 1, modern lanes 2)
+and correlated failure cleanup with null ordinal, never normal phase 11/12.
+Diagnostic/configuration/unsupported-context negatives preserved execution and
+unknown telemetry. A Current-only verifier case exercised two real invocations
+in one occurrence; bounded recorded-identity replays rejected late old-phase
+replacement, not a claim of a live prior child publishing after exit.
+
+This is **not** full-role coverage, actual managed-supervisor optional-entry/
+start-gate qualification, final TUI service wiring, live history/admission
+persistence, GUI visual or VM/container acceptance. Those integration checks
+remain tester-owned; the separately edited TUI worker wiring is not yet finally
+qualified. Earlier startup/native role evidence is separate. See the
+[qualified results and limits](../TESTING.md#source-qualified-bridge-results-and-limits).
+
+### Combined startup qualification and remaining gaps
+
+The tester reported the shared aggregate **885 tests, PASS, two expected
+skips**, plus native canonical PostgreSQL/Patroni Next and firewall states Minimum
+campaigns 377/378 and one authorized confirmation pair 380/381. Each completed
+sealed create/destroy cleanup with zero workers, no campaign domains/networks/
+writable overlays and zero pending cleanup; fresh admission had
+`operations:{}` and `blocked:false`. The shared source was base
+`bda2bc4eba3c71f195370489dc99ce50329ef1b8` **plus pending changes**, and TUI base
+`90c16c5` **plus pending changes**, not clean-HEAD qualification. Original role
+images/configurations/bindings/security/hash settings and unrelated manifests/
+source bytes were preserved; so were the firewall role's pre-existing user changes.
+
+Disposable negative campaign 379 refused canonical validation before allocation
+(`walk`, depth 2, `mode`), preserving policy exit 3 and the expected supervisor
+exit 1 / FAIL. An exact fresh terminal witness and real-EOF inspection proved
+generation absence and automatically settled only that operation without force.
+No generation, backend resources or manifest change occurred.
+`cleanup_confirmed:false` correctly distinguished no allocation from cleanup.
+The separate old NULL reservation required the supported explicitly approved
+force path before the pair; neither this result nor diagnostic output grants
+general historical-release authority. Its risk receipt is private.
+
+Actual debug CLI evidence retained the first failure and matched producer hashes
+to loaded function code objects, not disk/Git provenance. These are headless
+results, not GUI visual acceptance. Simultaneous running of two actual test VMs
+remains **unproven** despite two pairs, 142 observations and supervisor overlap:
+firewall guest activity preceded PostgreSQL guest activity; no third pair was run.
+Read-only timing analysis established asymmetric pre-guest readiness and identified
+no global VM-lifetime serialization. The exact division among image hashing,
+offline customization and lock wait was not captured; this does not diagnose a
+single cause for the gap or establish fixed parallel guest execution.
+Native inventory used attempt 1 only; synthetic tests, not these native runs,
+exercise churn/retry branches. Firewall states idempotence skipped destructive
+transitions and is not whole-role idempotence; PostgreSQL's actual second run
+reported `changed=0`. See the
+[qualification record](../TESTING.md#combined-discovery-startup-and-debug-qualification)
+for separate TUI check counts and status-source latency.
+
 Libvirt NAT is **not a security boundary**. Guests can reach the host and
 other routable networks; this tool is collision isolation, not sandboxing
 untrusted code. Role playbooks and scenario configuration remain trusted.
@@ -683,13 +1194,11 @@ Platforms accept `name`, `groups`, `ssh_user`, `memory_mb`, `vcpus`,
   existing `@@SSH_USER@@`, `@@SSH_PUBLIC_KEY@@` and
   `@@NETWORK_CONFIGURATION@@` template contract.
 
-**Unlike the legacy launcher, managed mode does not automatically build or
-publish shared cached bases.** Preparing a cache remains a separate legacy
-setup operation outside an active run. Direct ISO installations are themselves
-owned guests, not temporary untracked base-builder guests. This deliberate
-first-version limitation avoids inheriting the legacy base-builder's
-name-based traps and privileged cache publication. No unmerged KVM fixes are
-required. Managed invocation of the legacy builder is explicitly refused.
+Managed local-ISO installations now use the separately prepared
+[managed cache](#managed-local-iso-base-cache) by default. Its builder is an
+ordinary tracked owned guest, not the legacy builder. `KVM_BASE_IMAGE_MODE=off`
+retains direct ISO installation; URL/tree sources remain direct.
+Managed invocation of the legacy builder is explicitly refused.
 
 Optional owned data disks use this deliberately narrow interface:
 
@@ -784,8 +1293,7 @@ For direct ISO installation with data disks, the adapter adds a root-serial
 Such templates must not supply a second `ignoredisk` directive.
 
 Additional NICs, arbitrary guest disk attachment changes, firmware options and
-nested-VM launcher features remain unsupported. Automatic base-cache building
-is not part of this adapter.
+nested-VM launcher features remain unsupported.
 
 Remove legacy `network`, `libvirt_uri`, `ipv4_address`, `gateway`, `netmask`
 and `nameserver` fields: managed mode rejects them rather than silently
@@ -1292,3 +1800,853 @@ line and relevant guest OS. Extend the bounded evidence above with:
 The table records only the demonstrated subset. The complete matrix, including
 host-mutation interruption, crash/reboot recovery, replacement refusal and
 concurrent KVM acceptance, is not established by those bounded results.
+## Managed local-ISO base cache
+
+Managed KVM `install_source` platforms now default to one cold ISO installation
+per content-addressed recipe, followed by private per-test qcow2 COW overlays.
+The builder is an ordinary journalled, generation-owned guest on the run's
+network. It has no requested data disks. After SSH readiness it must shut down
+cleanly, have its exact stopped domain/attachments verified and be undefined
+with confirmed absence before offline sealing. Sealing removes builder SSH
+credentials, machine identity and NetworkManager profiles. The builder disk
+and temporary guest record are retired before requested instances can succeed;
+only the requested guests appear in instance mappings. Requested data disks
+remain independently allocated blank disks.
+
+For new **supervised** generations, `KVM_BASE_IMAGE_MODE=auto` (default) enables cold build/warm reuse for regular
+local ISO files; `off` preserves the direct installation path. Set it in the
+controller environment or consistently in the scenario's Ansible environment.
+Unknown modes and contradictory scenario settings fail before allocation.
+URLs and local installation trees still install directly: no reliable complete
+content identity is available. Explicit `image_path` remains an import, not an
+ISO install. Source content, inode or mtime changes after configuration binding
+require a new generation, not an automatic refresh of provenance.
+New direct generations with local-ISO managed-cache bindings refuse before
+allocation. Direct Molecule execution must use `KVM_BASE_IMAGE_MODE=off` for
+ISO installation or an explicit `image_path` import; neither opts into the
+prospective supervised-cache cleanup capability.
+
+The separate `managed-base-cache/` child of prepared libvirt storage is owned
+by one trusted writer UID (0755, with private 0600 stable key locks). The parent
+must not be group/world writable. An administrator must first run, outside
+active runs:
+
+```bash
+sudo scripts/prepare-managed-kvm-base-cache --owner <publisher-account>
+```
+
+This explicit setup requires existing `semanage`/`restorecon` tooling. It adds
+the narrow persistent fcontext rule `managed-base-cache(/.*)?` with type/range
+`virt_content_t:s0`, creates a new root with exact selected ownership/0755,
+and restores **only the root**. An identical rule is idempotent; an exact
+conflicting rule or existing wrong owner/mode refuses rather than repairing.
+Administrator path validation trusts only root and the explicitly selected
+publisher UID, with no symlink traversal or group-based ownership allowances.
+This is separate from the unchanged runtime caller-UID storage policy.
+Preexisting descendants require deliberate maintenance with all consumers
+accounted for; setup never recursively repairs labels or permissions.
+The command above is an operator prerequisite, not authorization to mutate
+this host. A cache root absent at initial implementation was a preparation
+blocker, not a reason to bypass policy. The
+[bounded acceptance record](../TESTING.md#bounded-managed-cache-acceptance-2026-11-27)
+used separately authorized prepared storage; other deployments still require
+that prerequisite.
+
+The rootless runtime checks actual directory and final-file SELinux type/range
+(never assumed inheritance), exact publisher UID, modes and links. Missing
+preparation, different ownership, writable images, nonshared labels or MCS
+categories fail with an actionable error; there is no runtime sudo, relabeling,
+ownership repair, non-SELinux fallback or disabled-security workaround.
+Supported hosts must provide SELinux shared-read-only `virt_content_t:s0`
+policy and libvirt's **`backingStoreInput` capability**, not just a version
+number. Each recipe includes
+full ISO and Kickstart SHA-256 digests, architecture, disk size, SSH account and
+the managed sealing-recipe revision. Full source identities and sealed image
+identity accompany the published image. Symlinks, source mutation, nonstandalone
+qcow2 images and changed published bytes fail closed.
+The versioned `managed-source-content-v1` source identity binds canonical path,
+device/inode, size, mtime and full SHA-256. Libvirt may change ISO security
+metadata/ctime across installation without changing those values. Ctime remains
+a mandatory descriptor/path stability guard during each individual hash read,
+but is not persisted as source content authority. The protocol is part of the
+recipe/cache key; old source bindings are not silently converted or refreshed.
+Effective-versus-journal configuration comparisons remain exact, with no
+source-field filtering. This metadata allowance applies to ISO/Kickstart source
+identity, not to the separate strict published-base DAC/SELinux requirements.
+
+Cooperating runs hold their resource lock, then the stable recipe lock, then
+only short storage-graph locks. Key waits are bounded and check cooperative
+stop; ISO installation, SSH waits, copying and sealing never hold the graph
+lock. Complete image/provenance directories are fsynced and published by Linux
+`renameat2(RENAME_NOREPLACE)`; no final entry is ever replaced or deleted.
+A concurrent publisher validates the existing winner. Bases are read-only
+0444 in read/search-only 0555 directories; libvirt must be able to traverse
+them. New object permissions are explicitly set through verified descriptors
+and fsynced, including under the production umask 077; existing objects remain
+strictly validated rather than repaired.
+
+Only the verified managed root backing source is emitted with model-specific
+`dac` and `selinux` `relabel='no'` source labels. The root overlay is neither
+read-only nor shareable; overlay/domain security stays dynamic. The adapter
+prints virt-install XML without starting, patches that exact backing source,
+then journals/captures chains before `virsh define`/owned verification/start.
+Live and persistent attachment checks require the same bound backing/security
+policy. Explicit external `image_path` imports do not receive this opt-out.
+Libguestfs customization is a separate path: the base's complete integrity,
+DAC and label are checked both before and after customization, including
+failure paths.
+
+Published image integrity persists canonical path, device/inode, size, mtime
+and full SHA-256. Ctime is additionally checked during each read and pathname
+recheck, but is not a persistent content identity: safe metadata-only updates
+must not invalidate unchanged bytes. This does **not** permit arbitrary
+security changes: exact publisher ownership/0444 and shared-read-only labels
+are independently required. Version-1 provenance is incompatible and fails
+explicitly; it is never silently upgraded or adopted.
+
+Published immutable base reads alone have a fixed **three-attempt** budget for
+ctime-only instability. The interrupted hash is discarded, never accepted.
+A pinned original inode, exact provenance device/inode/size/mtime, unchanged
+UID/GID/mode/link count/full SELinux context and a fresh fully stable read
+matching the **original provenance SHA-256** are mandatory. Ctime-only change
+does not prove unchanged bytes: the fresh hash rejects even same-size writes
+with restored mtime. Path replacement, mtime/size changes, security drift and
+I/O errors do not qualify for a metadata retry. Persistent ctime churn fails closed after
+the budget. ISO/Kickstart and unpublished builder/source reads retain their
+strict within-read guard without this retry. Changed-field errors report only
+finite labels (`device`, `inode`, `size`, `mtime`, `ctime`), not paths or values.
+
+Existing warm entries are fully checked before generation allocation; absence
+still permits a cold build. They are freshly verified again before overlay
+publication and customization. Only pure classified cache-validation failures
+at the audited `guest-base-before-publication` and
+`guest-base-before-customize` boundaries may produce prospective `FAILED`
+completion after preceding helpers and ownership writes settle. Unknown errors,
+RPC/helper timeouts, journal failures and verification in an uncertain
+customization `finally` path are not converted into these seals. No verification
+change grants authority to resume a retained unsealed create or dead supervisor.
+
+This is a trusted local cache, **not** protection against malicious code
+running as the owning UID. Bases contain installed OS/template content and
+are locally readable; never embed secrets in Kickstart templates.
+
+Legacy shell-cache names contain only truncated digests and no authoritative
+full recipe/architecture/sealing provenance. They cannot prove exact compatible
+import, so managed mode builds a local-ISO base instead; it never uses a mutable
+legacy image as its backing file. No legacy writer is invoked.
+
+Normal owned cleanup handles interrupted builder guests/disks and keeps peers,
+networks and published cache entries separate. Uncertain subprocess/RPC outcomes
+remain incomplete and retain resources/leases under the existing cancellation
+contract. Private `.staging-*` publication directories are retained on failure
+for inspection; there is intentionally no automatic adoption, replacement,
+deletion or garbage collection. Do not remove or alter published bases while
+any overlay may depend on them. Frozen recovery source profiles are not updated
+by this feature and continue to refuse changed source bytes.
+
+VM-free unit checks are documented in `TESTING.md`. The
+[2026-11-27 bounded tester record](../TESTING.md#bounded-managed-cache-acceptance-2026-11-27)
+qualifies earlier cold/PostgreSQL functional phases separately from their
+cleanup failure, and the final successful warm-pair isolation, enforcing-SELinux
+and sealed-cleanup checks. It uses preserved dirty producing sources, not a
+clean pinned release. It does not establish the complete cold/off/fault or
+role/platform matrix. Earlier historical runtime records keep their original
+source and scope qualifications.
+
+## Profiled failed-create reconciliation
+
+`scripts/reconcile-failed-create RUN_ID --dry-run` and `--apply` are a distinct
+explicit interface, not force options to ordinary cleanup and not a refresh of
+any frozen destroy-tail recovery profile.
+
+The initial `sealed-builder-source-refusal-v1` profile permits only one supervised
+KVM create with one sealed temporary builder/root disk, no requested guests or
+published instances, matching original ownership and no final base or ambiguous
+staging. It authenticates 35 exact producing source files against equal native
+before/after maps and a frozen composite. Two missing originals were
+reconstructed and matched the recorded hashes exactly. Texts under the
+journal-bound artifact directory's `producing-helper-source-v1/` use the original
+relative filenames with `.txt` appended. They are read as inert bytes, never
+imported or executed; missing bytes never fall back to current code.
+No source path/hash, resource path or force flag is accepted from the caller.
+
+The historical inspection, failure receipt, tested role configuration and source
+recheck must bind the same run. Only the recorded ctime-only source refusal is
+profiled. Reviewed producing ordering places `sealed` after successful command
+returns and source verification before staging/any subsequent image subprocess.
+No final/staging plus this exact refusal cannot stand in for a timeout,
+uncertain RPC or failed checkpoint write.
+
+Use the original approved activated controller as the publisher UID, not sudo:
+
+```bash
+scripts/reconcile-failed-create RUN_ID --dry-run
+# Review the private plan before separately authorized apply:
+scripts/reconcile-failed-create RUN_ID --apply
+```
+
+For strictly read-only qualification without writing even a private plan, use
+`--dry-run --no-plan`. It runs the same authority/proof checks, does not close
+admission or write state, and cannot authorize apply without a subsequent normal
+dry-run. Operational refusals emit a bounded JSON record on stderr with schema
+`idarsi.failed-create-refusal/v1`, an exact allowlisted code and finite context.
+Unknown failures use generic categories; exception messages, paths, subprocess
+output and tracebacks are never included.
+
+`controller_namespace_unproven` is a real safety blocker. Empty PID-1 namespace
+link targets or directory metadata are not valid namespace handles and cannot
+establish either equality or a legitimate namespace mismatch. Obtain a verified
+host procfs/namespace view through separately reviewed operator measures; do not
+disable the guard, substitute identifiers or run recovery with sudo.
+For historical recovery only, an optional, explicitly selected
+[root namespace witness](namespace-witness.md) can replace unavailable direct
+observation after separately reviewed installation/authorization. It is not
+needed by prospective managed-cache owned execution and replaces no historical
+source/boot/resource guard or orphan settlement authority. The same document
+describes the separate ledger-only inventory interface.
+Historical plan/apply requirements continue under
+[historical reconciliation](#historical-reconciliation-plan-and-apply), not in
+the prospective lifecycle below.
+
+## Prospective managed-cache owned execution
+
+New **supervised** KVM generations with managed ISO bindings record
+`managed-cache-owned-v1` at generation creation, before owned allocation. This
+is a supported cooperative lifecycle, not a new orphan-recovery mechanism.
+Direct managed-cache generations must use supervision instead; they cannot
+silently fall back to an unqualified cleanup mode. Existing journals are never
+upgraded by cleanup, a witness, or current source. The original retained run
+and frozen historical recovery profiles keep their old refusals.
+Direct `off` ISO installation and explicit image imports retain their separate
+existing lifecycle contract; they do not acquire this capability.
+
+### Supported boundary
+
+- The original supervisor must remain alive with its recorded birth identity;
+  its namespace FDs stay pinned during execution. Workers must still descend
+  from it, with admitted/gated, journalled sessions and settled synchronous
+  helper commands. Existing session scans/pidfd signalling concern those owned
+  workers, not a proof of global `/proc` visibility or host process absence.
+- The owning UID and participating managed writers are cooperative; root,
+  libvirt daemon and tools are trusted. Resources are private/non-exported;
+  unmanaged consumers and hostile same-UID writers are outside this contract.
+  Pending managed source claims, exact publication inode/link/owner and backing
+  dependency checks still deny unsafe disk cleanup. Shared cache bases are
+  never deleted by run cleanup. Storage stays traversable for QEMU (not 0700).
+  Non-export also excludes later symlink retargeting, pathname rebinding,
+  bind-mount exports and unregistered backing attachments. Single-link status
+  does not prove those absent; they are outside this cooperative contract.
+- Initial deployment is the intended **native host**, with existing
+  noninteractive libvirt authorization and complete, unfiltered domain/network
+  inventories. Neither self namespace equality nor a protected socket attests
+  physical-host mount/network equivalence from an arbitrary container.
+  A policy-filtered view is unsupported even if its internally consistent
+  omission cannot be detected. No host settings or privileges are auto-enabled.
+
+### Explicit endpoint and continuity
+
+The logical context remains `qemu:///system`; the separate recorded capability
+binds the transport to the root-owned compatibility socket
+`/run/libvirt/libvirt-sock` and protected canonical root-owned ancestors.
+Socket mode 0666 is normal: libvirt authentication authorizes access.
+All virsh and virt-install calls in the capability's scope, including cache
+producers and secondary storage/security queries, use the internally constructed:
+
+```text
+qemu+unix:///system?socket=/run/libvirt/libvirt-sock&mode=legacy
+```
+
+Monolithic libvirtd or the virtproxyd compatibility endpoint is supported;
+direct-only modular socket layouts refuse, without auto-enabling services.
+Socket activation is allowed; no daemon PID, enabled-unit or sudo probe is
+required. Before allocation the code queries domain capabilities and all/active/
+persistent domain and network inventories through that endpoint. Environment
+URI defaults cannot redirect it.
+The same closed-profile network/domain XML classifier runs twice before
+allocation, so unsupported existing attachments fail before a new generation
+allocates resources. Target-specific identity/dependency checks still run
+fresh under the graph lock at teardown.
+
+Parent/socket device+inode, daemon capability host UUID, boot, self net/mnt/pid/
+user namespace identities and the storage root identity are captured and
+revalidated. Every scoped command rechecks continuity; libvirt mutations also
+recheck daemon capability identity. Changed endpoints/views/storage or a dead
+original supervisor retain resources rather than adopting them. Host UUID is a
+daemon-reported continuity discriminator, not global host attestation.
+
+### Failed create and cleanup
+
+Only audited deterministic source/cache validation checkpoints may raise the
+typed settled-create failure after all preceding helper/RPC calls and ownership
+writes have returned. These produce `completion=id`, `outcome=FAILED` and an
+allowlisted checkpoint, with no `instances_ready`. This is neither successful
+create nor retry authority: start a new generation after cleanup.
+`CreateStopped` remains independent. Timeout, uncertain RPC, unknown exception,
+late publication failure or failed journal write stays unsealed and retains
+resources/lease. Current code cannot fabricate completion for an old operation.
+
+Under the shared storage graph lock, the new network tail validates the exact
+owned active **transient** network UUID/configuration and two stable endpoint
+observations of all active/persistent domain and network XML. Explicit references
+by name/UUID, opaque XML, unresolved forms outside the narrow literal-name case
+below, unexpected persistence, shared bridges
+or forms requiring kernel alias resolution refuse. There is no local `ip`
+alias lookup or claim of global host-network absence in this cleanup path.
+Ordinary allocation still uses its existing subnet discovery.
+Every network definition is independently classified even with no domains:
+plain libvirt-managed isolated/NAT/route/open bridges are supported, including
+ordinary default NAT and unrelated address-only routes. Explicit egress devices,
+forward/interface devices, existing-bridge/macvtap/OVS forms and opaque
+extensions require unsupported alias knowledge and refuse in either view.
+
+One narrowly typed missing-definition case is disjoint: a persistent domain
+absent from the active inventory, freshly reporting `shut off`, whose inactive
+XML has an ordinary `interface type='network'` with a plain
+`source network='OTHER_LITERAL_NAME'` and no resolved/mixed/opaque source.
+That attribute is a literal network name at the bound daemon, not a kernel
+interface alias. A different well-formed non-UUID-looking literal does not name
+the exact owned target, even if its old network definition is gone. Exact owned
+name/UUID/bridge references still deny cleanup; UUID-like missing names, active
+or uncertain domain state, extra source attributes, actual/bridge/direct
+attachments and opaque forms still refuse. This neither validates nor cleans
+the old domain/network and does not relax the generic legacy resolver.
+
+Deletion addresses only the exact UUID. The receipt confirms object absence
+**at the bound endpoint only**, explicitly not bridge/routes/host absence.
+Only after owned cleanup and the destroy worker's durable seal does the
+supervisor release its cooperative lease. Generic network dependency checks and
+historical recovery observation remain unchanged.
+Prospective private-disk eligibility requires the original live publication
+inode: missing disks refuse. The legacy fsync-absence branch does not grant
+retry authority after an unsealed unlink or failed journal write.
+
+For these live prospective private candidates only, pending source claims are
+checked structurally from their serialized capture without resolving/statting
+unrelated old files. Preallocation rejects malformed claims or unsupported
+contexts; the graph-locked candidate check repeats that validation and denies
+**any** recorded member matching its canonical recorded path **or** device/inode,
+even if the match might be coincidental. Well-formed disjoint claims do not
+assert that the old chain is currently valid or recoverable. Distinct-inode
+reflinks alone are not backing dependencies.
+
+Eligibility independently requires the current original supervisor capability
+and original unnamed-inode → durable journal → exclusive publication provenance,
+with the exact live candidate path/inode/owner/single link. Random names alone
+do not qualify. Generic/legacy pending checks and explicit live libvirt
+reference checks remain strict and unchanged.
+
+Only immediately after the builder's domain removal has returned and
+`domain-removed` is durably saved, a deterministic pending-claim refusal can
+produce the allowlisted `builder-domain-removed-pending-claims` `FAILED` seal.
+The catch covers only the pending check, not backend RPCs, timeouts or journal
+writes. A relevant dependency still denies deletion after that seal and keeps
+the lease/resources; it does not become cleanup or retry authority. A retained
+generation whose original supervisor ended cannot use this prospective path.
+
+No sudo namespace witness, installation or NOPASSWD grant is required here.
+Normal installation no longer installs the separate optional historical helper;
+an existing installed helper is deliberately left alone. Runtime acceptance of
+cold/warm/parallel cache use is separate tester evidence, not implied by this
+contract or mocked tests. See the
+[bounded native acceptance and open limits](../TESTING.md#bounded-managed-cache-acceptance-2026-11-27):
+the production unlocked admission read boundary remains unresolved, and no
+historical unsealed operation gains cleanup authority from the successful pair.
+
+## Prospective supervised local-image imports
+
+New qualified **supervised** local `image_path` allocations use
+`supervised-image-import-owned-v3`: a content-bound **copy**, resolved before
+`Store.allocate`, is the runtime backing. The normalized role/TUI `image_path`,
+selected OS and original file are not changed. Direct Molecule keeps its original
+in-place import semantics. The `managed_cache_owned` manifest key is retained,
+but its explicit protocol distinguishes copied imports from ISO builds and
+earlier borrowed-import records. No old journal is upgraded or adopted.
+
+`image_import.py` captures the original RAW selected path and checks every
+component with no-follow pinned directory descriptors **before** canonicalization,
+header probing or hashing. Ancestors are protected root/publisher-owned and
+non-group/world-writable (only protected root sticky intermediates are exempt).
+The readable input must be a regular single-link file, non-group/world-writable,
+already `virt_content_t:s0`, owned by root, the publisher or the explicitly named
+local NSS `qemu` account. There is no UID-range heuristic, guessed distribution
+account, caller-supplied UID allowlist, new package, policy installation or repair.
+Missing `qemu` is not an error for root/publisher input; it cannot authorize another
+owner. Accepting this file as **read input** does not authorize foreign-owned
+mutable runtime backing. Private run overlays and recursive cache imports refuse.
+
+Automatic copies enter a shared 0444 cache, not a confidentiality-preserving
+store. The input must already grant **read to owner, group and other** (0444 read
+bits), and **every original ancestor must grant search to every class** (0111).
+Private 0600/group-only files and 0700/group-restricted ancestors refuse before
+allocation even for root/publisher-owned inputs. No source permission is changed
+and selection/copy consent is not treated as secret-disclosure consent.
+Only supported local POSIX filesystems (ext2/3/4, XFS, Btrfs, tmpfs, overlay) qualify.
+Access ACLs and directory default ACLs are conservatively refused, including named
+denials; unreadable/unsupported ACL evidence fails closed. Default/inherited ACLs
+are never evidence that everybody can read. This policy does not support arbitrary
+NFS/CIFS/FUSE ACL semantics.
+
+Search-only directory namespaces are supported: source listing permission is
+not inferred or granted. Original paths, raw spelling, owner IDs and security/
+ancestor evidence stay in the private generation record. Shared intent/provenance
+contains only the public recipe's opaque path digest, content SHA/size, sharing
+policy and cache-object identity; it does **not** disclose the input pathname.
+Cache contents/selection are discoverable and this is not a path-obscurity or
+selection-confidentiality service. Confidential image inputs are not supported;
+use private file/directory permissions to prevent shared import.
+
+Header inspection and read-only checking use explicit `-f qcow2`, an inherited
+read-only FD and `/proc/self/fd/N`, never a canonical-path reopen or repair mode.
+Backing chains, external data, encryption and unsupported descriptors refuse
+before allocation. A full SHA256 is read over exactly the captured size, with
+short/growth detection and strict FD/path identity, UID/GID/mode/link/SELinux,
+mtime and ctime checks. `managed-image-import-source-v3` records this raw-path
+qualification, sharing policy and strict ancestor identity/security snapshots.
+The canonical JSON `managed-image-import-v3`
+recipe keys the selected normalized path, size and full SHA256; it is not a fake
+`_base_binding` or an assertion that a legacy image was an immutable ISO base.
+
+Resolution reuses the existing `BaseCache` key lock **outside the graph lock**.
+A hit verifies recipe, published security and full content identity against the
+selected source SHA/size. A miss copies exactly the captured byte count to a new
+same-filesystem private staging inode: no conversion, builder, guest, sysprep or
+source metadata mutation. The copy-stream hash and a separate bounded destination
+read must both equal the original bound SHA256. Strict original FD/path/security
+checks before/after copy reject replacement, truncation, growth and concurrent
+modification. Source callback/kind dispatch is honored at both publication
+boundaries; ISO source policy is unchanged.
+Sharing, ancestor identity/mode/ACL and file security are rechecked during reads,
+after copying and immediately before publication. A warm generation must freshly
+qualify the original **before** cache lookup; an old public cache entry cannot
+authorize a now-private input. The source/recipe/copied-capability v3 revisions
+bind sharing and label policies; v1/v2 copied-import bindings refuse rather than
+get reclassified. Existing v2 cache entries are not enrolled, mutated or removed.
+ISO and earlier in-place borrowed protocols are not renamed.
+
+Ancestor **directory** ctime is captured and schema-validated as diagnostic
+evidence, not an unchanged-security/topology condition. Creating or removing an
+unrelated sibling changes directory ctime without changing the selected image.
+Both expected-snapshot and pinned-read comparisons instead require exact
+device/inode, UID, GID, mode, ACL absence and supported local filesystem
+classification. Every raw component remains protected, pinned with
+`O_PATH|O_DIRECTORY|O_NOFOLLOW`, checked before/after reading and freshly rewalked
+without symlinks; the immediate source parent still has no sticky-directory
+exception. The final raw walk must match the pinned ancestry and leaf identity.
+Refusals report finite changed-field names, zero-based ancestor depth and phase,
+not actual paths, owner IDs or metadata values.
+
+This relevance correction keeps the existing v3 evidence schema, source/recipe
+revisions and cache keys: no migration, old-record rewrite, automatic adoption,
+new cache format or forced recopy. Ancestor ctime remains in private records;
+previously resolved generations still use only their authenticated immutable copy.
+The **source file** retains full strict identity/security, including ctime,
+UID/GID/mode/links/full label, SHA and FD/path checks. ISO rules and the copied-base
+label ledger's mid-read context/ctime rules are not relaxed.
+
+Security boundary: root/publisher writers and the mount namespace remain trusted
+and cooperative. Persistent or observed UID/GID/mode/ACL/filesystem/topology drift
+refuses. A fully restored ancestor chmod/ACL ABA between checks is **not guaranteed
+detected** once directory ctime is diagnostic; this is not proof against transient
+permission relaxation or hostile trusted writers. Privileged bind-mount aliases
+with stable device/inode are not fully attested; arbitrary mount-namespace changes
+remain outside this contract.
+
+The subsequent [ancestor-fixed headless pair](../TESTING.md#ancestor-fixed-headless-pair-acceptance-2026-11-28)
+passed both actual role lifecycles: PostgreSQL Patroni/Ansible Next (campaign 373)
+and firewall idempotence/Ansible Current (campaign 374), each with supervisor/
+aggregate exit 0 and sealed authoritative cleanup. Bound domain/network and
+writable overlays were absent, workers gone, leases freed and admission empty.
+The actual owned supervisors overlapped, but simultaneous running of both test
+VMs was **not established** by the event-triggered observations. This is headless
+execution/status evidence, not full visual GUI or simultaneous-two-VM acceptance.
+The source-qualified record identifies the dirty helper, preserved dirty firewall
+checkout and tester's 810-test aggregate (two expected opt-in skips).
+The old campaign 371 changed field/actor remains unproven despite the deterministic
+reproduction and corrected pair's success. Retained admission was released only
+under separate explicit authorization; other old orphans were not touched.
+
+Publication uses the already prepared shared-read-only cache namespace. Actual
+labels on staging directories, image and metadata are checked rather than
+inferred from pathname policy. Files become publisher-owned 0444, the published
+directory 0555, with fsync after final metadata and on the no-replace publication
+parent. A competing winner must verify; nothing is replaced, deleted, garbage
+collected or silently adopted from unfinished staging. Copy/durability failures
+before allocation cannot leave a newly allocated VM/network generation.
+
+Resolved records live in the capability, not normalized platform configuration.
+Only the backend's ephemeral platform selects the verified copy, with distinct
+import binding in `guest.managed_base`. Existing backing-source-only DAC and
+SELinux `relabel=no` XML applies to that verified copy; overlays and domain
+security remain dynamic. Copy identity/security is verified before publication,
+before/after customization and after start. Once resolution succeeds, source
+changes or disappearance do **not** invalidate that generation: customization,
+guest restart, transport and cleanup do not reopen the original. A later
+generation freshly qualifies/hashes the selected source and chooses its own key.
+Run cleanup removes only its owned resources, never the shared copied base.
+After valid publication, changing the original's permissions does not revoke an
+already shared copy or retroactively privatize those bytes. No automatic GC or
+confidential-copy mode is provided.
+
+#### Narrow copied-base SELinux normalization (v3)
+
+Only a verified **published copied-import** canonical `base.qcow2` can progress
+from `unconfined_u:object_r:virt_content_t:s0` to
+`system_u:object_r:virt_content_t:s0`. Unchanged contexts are allowed; the reverse
+is forbidden, even when publication originally captured `unconfined_u`.
+Full-context parsing permits exactly these users, role `object_r`, type
+`virt_content_t`, range `s0`, no categories or malformed/missing components.
+This is not a universal SELinux-user equivalence. ISO bases, original inputs,
+overlays, directories and provenance metadata acquire no normalization authority.
+Original-source captured full security remains exact.
+
+Every observation freshly checks enforcing SELinux, active **targeted** policy,
+and the default context of the actual canonical published pathname, which must be
+exactly `system_u:object_r:virt_content_t:s0`. Existing root-controlled host
+`getenforce`, `sestatus` and `matchpathcon` tools are verified before/after use;
+missing tools, unsupported policy/platform or uncertainty refuse. No dependency,
+privilege, `chcon`, `restorecon` or in-place base mutation is introduced.
+
+A separate publisher-owned 0700 `.copied-labels-v3/<key>/` sidecar holds a 0600
+ledger. A unique epoch and ledger device/inode are bound into immutable public
+provenance, and the private header binds that provenance digest, canonical image
+identity/hash and full initial DAC/ACL/security. Enrollment is durable before
+the no-replace publication becomes discoverable. Orphan epochs are retained;
+missing/replaced/mismatched ledgers never reset or silently re-enroll.
+The ledger itself supplies a per-object lock, held across fresh policy checks,
+the full stable fingerprint, descriptor checks and durable monotonic update.
+Parallel/stale consumers must consult the latest locked state, not their earlier
+publication snapshot. No graph lock is added for this observation protocol.
+Interrupted updates retain an uncertainty marker and refuse subsequent use;
+write/fsync failures cannot report lifecycle success. There is no automatic
+repair, epoch downgrade, ledger GC or hostile-publisher security boundary.
+
+Across audited settled phases only, the one-way transition may advance the
+ledger. A helper-failure/uncertain path may verify without advancing; it cannot
+authenticate a new context or produce a completion seal. Within any fingerprint
+the **complete context must remain unchanged**. The existing finite three-attempt
+published-base ctime-only retry remains, but only when the full label and all
+security are unchanged; label changes never qualify for that retry. Full SHA,
+device/inode/size/mtime, UID/GID/mode/links and absent ACLs remain exact.
+Public context/lifecycle/control resolution also follows this boundary: only
+after handoff/admission authorization and original-live-supervisor validation,
+the recorded copied capability supplies the verified cache path for ordinary
+platform validation. The logical original path is restored and the entire
+normalized effective configuration must match the recorded generation (using
+the existing ephemeral-relocation comparison). No original-path resolve/stat,
+user ignore flag or arbitrary replacement authority is involved. Missing/rebound
+originals are harmless to that authenticated generation; changed configuration,
+invalid copy provenance, unauthenticated claims, direct use and new allocation
+do not gain this exception.
+
+Reads can update original atime; there is no atime-preservation promise.
+Original bytes, owner, mode, mtime/ctime and label are not intentionally changed.
+This is not a consistency guarantee for a live guest disk, cryptographic proof
+of the selected image's author, or protection against hostile root/QEMU/publisher
+writers. It is bounded stable-input copying under the existing cooperative
+native-host trust model. Existing label/capability prerequisites refuse rather
+than install policy or request additional privilege.
+
+Campaign **363** completed the actual original-source TUI scenario successfully
+and was cleaned up. This is Fedora 44 host runtime evidence only, not Rocky 10
+or Fedora 43 acceptance. Its durable raw `copy_unchanged:false` remains unchanged.
+The qualified facts are `content_DAC_unchanged:true`,
+`approvednormalizationobserved:true`, `fullcontextunchanged:false`; this was not
+a zero-relabel observation. Original source file checks were unchanged, but a
+captured ancestor ctime changed: do not infer complete ancestor metadata stability.
+The actor/timing of the copied-base label change is unproven. Backing-source-only
+`relabel=no` XML was correct; customization before that XML is plausible, not
+proven attribution. Campaign 363 alone does not qualify the v3 epoch/ledger code.
+
+Subsequent campaign **364** passed the actual original PostgreSQL TUI path with
+v3 copied backing and current-only diagnostics off: create, prepare, converge,
+idempotence (`changed=0`), verify and destroy, followed by SEALED supervisor cleanup.
+The lease was freed, domain/network/writable overlay were absent, worker sessions
+were zero and admission was clear. Copy content/DAC remained unchanged, while
+full SELinux context did not: the approved one-way normalization advanced the
+**same epoch** ledger during runtime before the final observer, with no further
+advance during postruntime verification. Original source-file facts/settings
+were unchanged (atime excluded); this is not a claim of all-ancestor ctime stability.
+The [source-qualified acceptance record](../TESTING.md#original-image-tui-v3-acceptance-2026-11-28)
+identifies the pending producing working tree and opaque evidence digest.
+This is Fedora 44 host evidence, not a release pin, separate native power-RPC
+qualification or RHEL/Rocky 10/Fedora 43 platform acceptance.
+
+### Earlier borrowed-import family compatibility
+
+`supervised-local-image-owned-v1` records retain their original semantics below.
+New CLI allocations use the copied family above, not this in-place family.
+`managed-cache-owned-v1` ISO records and their recorded field shape are unchanged.
+No inspection or cleanup path inserts capabilities into an old journal.
+
+This applies to the original role/TUI `image_path` shape without adding a fake
+`_base_binding`, changing canonical image variables, switching OS/source to ISO,
+or tagging a legacy image as an immutable managed base. The same protected local
+Unix endpoint, complete-view network preflight, original live supervisor,
+self-namespace/storage continuity, graph locks and private non-export policy
+described above apply. Guest power control and cleanup share that transport.
+Direct Molecule image imports retain their existing behavior and journal shape.
+
+Qualification requires a readable complete local file chain with a qcow2 head
+and supported qcow2/raw backing members. Source files and parents must meet the
+trusted root/publisher ownership and non-group/world-writable policy; sources
+must remain stable for the lifetime of consumers. Private run-overlay exports,
+explicit imports into the managed-cache namespace, external-data/unsupported
+chains and unqualified mixed installation sources refuse before allocation.
+No permissions, labels, source files or host configuration are repaired.
+Import qualification traverses **every** source ancestor, not just its immediate
+parent, and rejects shared group-writable intermediates even when the group is
+the publisher's. The sole shared-ancestor exception is a root-owned sticky
+intermediate (such as `/tmp`) followed by checked root/publisher-owned directories;
+the immediate source parent is never exempt. The same traversal is repeated for
+head and backing members at each pre-mutation source check. Generic legacy
+`Storage` traversal is unchanged.
+
+Import evidence also records `protected-local-raw-edges-v1`: the original head
+spelling and every raw `backing-filename`, its parent and verified canonical
+target. Qualification reads one header at a time without `--backing-chain`.
+Before each header probe it walks the **original** edge with pinned no-follow
+directory descriptors, checking every component (including those before `..`)
+and the regular, non-symlink leaf; only then may it canonicalize. A trusted
+resolved target does not excuse an unsafe raw alias. `full-backing-filename`
+cannot substitute for missing raw evidence. Relative and absolute protected
+edges work; symlink aliases, untrusted raw ancestry, cycles and inconsistent
+head identities refuse before allocation. Raw-edge evidence is checked again
+before overlay source use/customization, define/start and guest restart.
+This is new-import-only; generic `image_chain` and direct/legacy semantics are
+unchanged, and no old journal receives raw-edge evidence retroactively.
+
+Two fresh header/metadata captures bind canonical paths, formats, device/inode,
+size and mtime before allocation. The captured chain is verified again before
+exclusive overlay publication and immediately before define/start. Chain,
+pathname or metadata changes refuse; unknown helper/I/O failures are not
+converted into cache-validation completion seals. This is metadata/chain
+continuity under trusted cooperative writers, **not cryptographic content
+immutability** of imported mutable images. No published-base retry/hash policy
+is applied to imports, and out-of-band writers or later path/symlink/bind-mount
+rebinding remain outside the non-export contract.
+
+Only independently eligible new private overlay publications use the existing
+relevance-scoped pending guard. A disjoint stale historical source claim is
+structurally checked but not statted; any recorded candidate path or device/inode
+match still denies deletion. Current candidate chains and explicit live/persistent
+backend references remain strict. Imported bases are never deleted by run cleanup.
+
+This prospective applicability extension does not authorize replay, profile
+adoption, supervisor revival or completion of an old unsealed DESTROY. Retained
+disk/network-tail recovery is a separate reviewed operator-authority task.
+Earlier bounded ISO/cache acceptance did not qualify the original-image TUI path.
+Campaign 364 subsequently verified that unchanged path without disposable-ISO
+substitution under the **v3 copied** profile above; it does not retroactively
+qualify the earlier borrowed family or grant authority to retained journals.
+
+## One-run operator-authorized current-object settlement
+
+`isolated_runs.operator_tail` is a separate narrow operator-authority entry point
+for the single separately approved private authorization scope only. It is **not** the
+prospective capability, historical recovery, supervisor revival, a generic
+force-cleanup mechanism or authority for other retained runs. Its fixed profile
+is `operator-current-private-tail-v1`; no target, URI, source hash, force,
+sudo or namespace-witness options exist. It requires the original boot, ordinary
+owning UID, sealed CREATE, still-unsealed exact DESTROY, already-closed admission,
+exact original private publication and current disk/network identities. Missing
+historical executed-module hashes/checkpoints are not authority prerequisites:
+the authority is explicit operator consent for the qualified **current** objects.
+Git availability and historical error messages are not execution attestation.
+
+After code/security review, the tester/operator may use the approved environment:
+
+```bash
+PYTHONPATH=scripts python -B -m isolated_runs.operator_tail plan
+# Inspect the private saved plan and its assumptions before granting consent.
+PYTHONPATH=scripts python -B -m isolated_runs.operator_tail apply \
+  --plan <printed-sha256> \
+  --accept-profile operator-current-private-tail-v1
+```
+
+Neither command has been run against the retained generation by the developer.
+Before those commands, the tester/operator must provision
+`.operator-tail-authorization.json` in the existing private allocator state root,
+outside this repository (root directory 0700, profile regular single-link file
+0600 owned by the ordinary operator UID). No profile pathname or replacement
+approval digest can be passed on the CLI. The loader reads that fixed private
+location, verifies the **code-pinned opaque approval SHA256** before using any
+target path, and validates the closed schema and lexical storage namespace.
+Changed/malformed profiles refuse; arbitrary target JSON is not cleanup authority.
+Changing that approval requires a separately reviewed code change and operator
+authorization, not a force flag. Profile and plan digests are separate: accepting
+a plan does not approve a different target profile.
+
+The private profile has exactly `version: 1`, the generic `profile` string above,
+canonical UUID strings `run`, `create`, `destroy`, `boot`, `domain`, `network`,
+owned `domain_name` and derived `network_name`, numeric `uid`, `device`, `inode`,
+and absolute owned-overlay `disk`. The tester constructs it **privately** from
+the already authorized run's manifest/target selection, reviews it against the
+explicit operator consent, and compares its canonical JSON digest (sorted keys,
+compact comma/colon separators, UTF-8) with `APPROVED_PROFILE_SHA256`. Do not
+silently change either side to make a mismatch pass. `uid` is the original
+manifest/helper's executing UID, not a reported disk owner from another view.
+Provisioning private authorization is a separate explicitly authorized handoff;
+it is not permission to execute plan/apply. Do not put real UUIDs, boot IDs, UID/inode values,
+private profiles, plans or receipts in code, docs, tests or Git. Ignore patterns
+provide an additional accidental-publication guard; they are not confidentiality
+controls. Public test profiles are synthetic.
+
+`plan` qualifies current prerequisites without changing resources or the manifest;
+it durably writes a private `operator-tail-plan.json` in the existing run
+directory (never `/tmp`). This contains the exact original journal bytes as
+base64 and their SHA256, original operation digest, current chain/file metadata,
+network XML/dependency observations, daemon capability UUID, protected socket
+identity, boot and pinned self namespace/storage identities. Treat it as private
+operator evidence, not a public artifact. Apply requalifies the exact saved plan
+and requires both its digest and the explicit fixed profile acceptance.
+Current controller/helper source-byte hashes are also bound so code changes
+require a new plan/review. These are current source measurements, not a claim
+about historical execution or a replacement for operator consent.
+The binding covers the entire local Python helper package, a conservative
+superset of the relevant transitive module closure, including
+`direct_network_tail_plan.canonical_bytes` used by network XML comparison.
+
+Both paths take existing nonblocking supervisor/resource/graph locks, never
+reopen admission and never refresh an old capability. Full owning-UID proc
+visibility, native self/PID-view agreement, original worker births and all
+recorded sessions are checked repeatedly, including leaderless sessions. Reused
+PIDs, surviving members, identifiable lifecycle/storage/libvirt clients,
+unclassifiable owning-UID processes, unreadable/malformed/inconsistent proc data,
+hidden proc mounts or changed namespaces/storage/endpoint refuse. This is a
+cooperative-UID launch fence under closed admission and locks, **not** proof that
+no process ever escaped with `setsid`, no daemon queue ever existed, or no process
+exists anywhere on a physical host. The operator accepts native-host trust,
+cooperative non-detaching workers/tools, exclusive writers and private non-export.
+An actually identified unsettled client remains a refusal.
+Every recorded PID is checked for absence independently before and after the
+owning-UID scan: a foreign-UID reused PID or credential transition is not
+filtered into absence. Recognizable qemu/storage clients and target substrings
+inside standard `file=...`, `--disk=path=...`, JSON filename and UUID/name
+arguments also refuse, even outside recorded sessions. Conservative false
+positives require inspection; this is still not universal consumer discovery.
+
+This operator-only profile has one narrow credential exception:
+`preexisting-document-portal-helper-v1`. All processes' PID birth, PPID, process
+group, SID, UID tuple and pinned proc-directory identity are read/rechecked
+**before** the credential filter; recorded worker PID/session/group/parent
+relationships always refuse, even with root/foreign credentials. The ordinary
+homogeneous owning-UID path is unchanged. Unknown mixed credentials still refuse.
+
+The exception requires exactly an owning-real-UID/root-effective-saved-filesystem
+UID tuple, root-owned proc entry, a live self-session/self-process-group helper,
+and stable readable `fusermount3 -o` document-portal arguments: the closed
+`rw,nosuid,nodev,fsname=portal,auto_unmount,subtype=portal` option set and
+`-- /run/user/<operator-uid>/doc`. Child and parent births must predate **every**
+recorded run worker in the same boot; neither may have a recorded-worker
+relationship or recognizable target/client argument. A stable ordinary-UID
+parent must have a readable actual `/proc/<parent>/exe` matching the protected,
+root-owned, non-writable `/usr/libexec/xdg-document-portal` file, with no symlink
+ancestry. Parent and child birth, relationships, credentials, command lines and
+proc identities are rechecked around that observation.
+
+The exact classification evidence, including current parent executable identity,
+is bound into the private plan and revalidated during apply, worker settlement,
+independent parent checks and allocator publication. Any unknown/unreadable
+evidence, change or disappearance refuses; changed source code requires a new
+plan as usual. No child executable or namespace probe, signal, extra privilege
+or installed-helper setuid-bit inference is used. The classification does
+**not authenticate the child's actual executable**: it establishes bounded
+preexisting non-run provenance under the accepted cooperative-UID/native-host
+assumptions, not universal consumer absence or permission for other mixed-UID
+processes. The private target authorization and opaque approval pin are unchanged.
+
+Complete stable active/persistent endpoint inventories require absence of both
+owned domain UUID and name, no explicit disk/network references, exact active
+**transient** network XML/subnet and stable dependency views. Unsupported or
+unresolvable explicit references refuse. All outstanding managed source claims
+are structurally checked; recorded path **or** device/inode overlap denies deletion.
+Disjoint stale historical paths are not opened or upgraded. There is no kernel
+route/bridge absence claim, physical-host attestation or immutable imported-base
+claim.
+Pool/volume, protocol and device source forms (including nested backing sources)
+are rejected before the generic XML storage resolver. That resolver is never
+allowed to issue implicit-endpoint volume queries from this profile.
+
+Apply forks a new session behind a gate. The parent durably writes an additive
+intent with exact worker birth and plan digest **before** opening the gate.
+The worker inherits held lock/namespace descriptors, independently requalifies,
+pins the candidate file and directory, checks its single-link original identity,
+then rechecks the directory entry immediately before relative unlink and parent
+directory fsync. Linux has no inode-conditional unlink; cooperative exclusive
+writers are essential. It renews network dependencies, durably records
+`network-removing` and destroys only the exact network UUID. Socket/view/daemon
+binding is checked around RPCs. No installation, permissions or host settings
+are changed.
+
+The parent waits for worker exit and full session absence, independently checks
+current disk/network/domain absence, then fsyncs a separate parent receipt.
+Only afterward, under the allocator lock and renewed checks, `Store.save`
+atomically publishes `cleaned` to release the manifest lease **last**. The
+receipt states `original_destroy_completed: false` and
+`current_objects_removed: true`, with endpoint-only scope and explicit operator
+authority. Original CREATE/DESTROY objects are unchanged; the exact previous
+manifest is retained in the saved plan. No TUI database/history is edited or
+failed test relabelled PASS; the separate receipt is the cleanup evidence.
+
+Any existing attempt intent/progress/receipt blocks another plan/apply, including
+crashes, lost gate/parent, uncertain RPC, unexpected absence/replacement, unlink,
+fsync or publication failures. There is **no automatic retry/adoption**.
+Nonterminal failure retains the manifest lease. A terminal rename followed by
+directory-fsync failure is reported as visible publication ambiguity—not a
+promise of rollback or a safe retry. Reinspection and separately reviewed
+authority are required after any partial attempt.
+
+The one specifically authorized retained run has been **SETTLED** through this
+supported operator acknowledgement and separate receipt, not manual database
+edits. Its original operation bytes and receipt remain preserved; this does not
+complete or relabel the original incomplete operation. All other old orphan runs
+remain untouched. See the [acceptance record](../TESTING.md#original-image-tui-v3-acceptance-2026-11-28).
+The separate known production admission-read boundary remains open, not introduced
+by this change. Optional witness deployment is not a default requirement and
+does not imply a `NOPASSWD` grant.
+
+## Historical reconciliation plan and apply
+
+**Only the profiled historical failed-create interface above uses the following
+plan, source-authentication and controller/PID-1 requirements. They are not
+requirements or instructions for prospective supervised-cache execution.**
+
+Dry-run requires already closed admission and writes only a private
+`failed-create-plan.json`, never the manifest, backend resources or lease.
+Existing supervisor/resource/cache-key locks are required; no cache lock is
+created. Apply uses supported admission closure and binds exact journal,
+source, boot, controller and measured runtime authority. It appends a **new**
+reconciliation operation; the original incomplete create remains unchanged.
+
+Complete same-boot worker/session quiescence, absent builder UUID/name
+inventories, exact disk inode/UID/0600/single-link publication, pending/foreign
+reference guards and agreeing dependency observations are mandatory. The host
+must first prove matching controller/PID-1 net, mount, PID and user namespaces;
+a complete procfs view alone is insufficient. Namespace checks apply before
+planning, admission changes, worker mutation and parent settlement.
+The host
+must separately qualify for the existing rootless standard-libvirt runtime
+measurement; unsupported hooks, packages, visibility or storage forms refuse.
+This reuses authenticated fixed-tool queries and exact UUID network destruction,
+not direct-generation eligibility or the old frozen source guard.
+
+A gated worker is journalled before mutation. Pure owned-inode unlink/fsync and
+network destruction have separate durable progress. The parent waits for its
+worker to exit, freshly verifies resources absent and publishes the distinct
+`failed-create-reconciled` receipt under the allocator lock last. That receipt
+explicitly has `successful_create: false`.
+The child uses the bounded inode-pinned resource-lock handoff wait because its
+gate may open before the parent releases that lock; ordinary callers remain
+fail-fast. Final network references, exact destroy and absence observation
+share one storage-graph lock, preventing cooperative peer attachment races.
+
+Retries accept only this operation's durable progress and fresh absence.
+Interrupted pure unlink can be reconciled without adopting replacement files.
+An unsettled `network-removing` RPC is never retried or inferred complete from
+an empty session/negative query; its lease remains held pending separate
+authority. No original completion seal is fabricated, and no generic create
+exception becomes cleanup authority. Peers and published caches remain untouched.
+
+Only mocked/private-fixture verification is recorded. Reviewer, security and
+tester approval must precede native dry-run/apply against retained resources.
+These instructions grant no native mutation authorization.

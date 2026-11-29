@@ -12,8 +12,9 @@ import tempfile
 import uuid
 import xml.etree.ElementTree as ET
 
-from .backends import Backend, REPO, validate_platforms
+from .backends import Backend, REPO, base_image_mode, validate_platforms
 from . import admission
+from . import managed_owned
 from .discovery import command, discover, podman_context
 from .processes import spawn, stop_workers
 from .state import RunError, Store, atomic_json, lock
@@ -33,9 +34,13 @@ def parse_configuration(role: Path, scenario: str, environment: dict, direct: bo
         )
         try:
             data = json.loads(response)
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as error:
             reason = "empty" if not response.strip() else "malformed"
-            raise RunError("Molecule config bridge returned " + reason + " JSON response") from None
+            raise RunError(
+                "Molecule config bridge returned " + reason + " JSON response "
+                f"(category={reason}, chars={len(response)}, pos={error.pos}, "
+                f"line={error.lineno}, column={error.colno})"
+            ) from None
     return validate_configuration(data, source)
 
 
@@ -69,6 +74,12 @@ def cleanup_locked(store: Store, run_id: str) -> None:
     data = store.load(run_id)
     if data["status"] == "cleaned":
         return
+    if managed_owned.KEY in data:
+        from .storage import Storage
+
+        # A retained capability is not authority to resume a dead supervisor.
+        # Refuse before admission writes or signals, not only before deletion.
+        managed_owned.validate(data[managed_owned.KEY], Storage())
     if "mutation_protocol" in data and data["mutation_protocol"] != "sealed-v1":
         raise RunError("Unsupported mutation protocol; retaining resources and lease")
     if data.get("mode") == "direct":
@@ -189,15 +200,22 @@ def lifecycle(store: Store, action: str, run_id: str) -> None:
                     mapping({"ephemeral_directory": expected["ephemeral"]}, [])
                     return
                 require_completed(data, quiescent=False)
+                if any(operation.get("outcome") == "FAILED" for operation in data["operations"]):
+                    raise RunError("Failed managed create cannot be retried; start a new generation")
                 operation_id = str(uuid.uuid4())
                 data["operations"].append({
                     "id": operation_id, "action": "create", "worker": worker,
                 })
                 store.save(data)
-            from .cooperative_stop import CreateStopped, seal_stopped_create
+            from .cooperative_stop import (
+                CreateStopped, SettledCreateFailure, seal_failed_create, seal_stopped_create,
+            )
 
             try:
                 instances = Backend(store, data).create(data["config"]["platforms"])
+            except SettledCreateFailure as failure:
+                seal_failed_create(store, run_id, operation_id, failure)
+                raise RunError("Managed create failed; supervisor will clean only its owned resources") from failure
             except CreateStopped as stopped:
                 seal_stopped_create(store, run_id, operation_id, stopped)
                 raise RunError(
@@ -251,10 +269,20 @@ def lifecycle(store: Store, action: str, run_id: str) -> None:
             store.save(data)
 
 
+@managed_owned.generation
 def run(args, store: Store) -> int:
+    from .startup_requests import current as startup_current
+    from .state import startup_diagnostics
+    trace = startup_diagnostics()
+
+    trace.stage("validation")
     role = Path(args.role).resolve(strict=True)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", args.scenario):
         raise RunError("Invalid scenario name")
+    if getattr(args, "failure_diagnostics", False):
+        from . import diagnostics
+
+        diagnostics.require_capability()
     for executable in ("molecule", "ansible-playbook", "podman", "virsh", "ip"):
         if not shutil.which(executable):
             raise RunError("Required tool is missing from the approved environment: " + executable)
@@ -262,15 +290,70 @@ def run(args, store: Store) -> int:
         raise RunError("Linux pidfds and Python 3.9+ are required")
     environment = managed_environment()
     config = parse_configuration(role, args.scenario, environment)
+    original_platforms = config.get("platforms")
+    trace.stage("source")
     config["platforms"] = validate_platforms(
         args.backend, config.get("platforms"), role / "molecule" / args.scenario,
+        cache_mode=base_image_mode(config) if args.backend == "kvm" else None,
     )
+    diagnostic_source = None
+    if getattr(args, "failure_diagnostics", False):
+        from . import diagnostics
+
+        diagnostics.require_capability()
+        # Bound local provenance reads before allocating any resources/lease,
+        # rather than extending the pre-handler allocated-supervisor window.
+        diagnostic_source = diagnostics.source_identity(role)
+    trace.stage("discovery")
     context = {"podman": podman_context(), "libvirt": "qemu:///system"}
-    data = store.allocate(args.backend, context, discover, role, args.scenario)
+    raw_import_paths = {}
+    if args.backend == "kvm":
+        for original in original_platforms:
+            if original.get("image_path"):
+                source = Path(original["image_path"])
+                if not source.is_absolute():
+                    source = role / "molecule" / args.scenario / source
+                raw_import_paths[original["name"]] = str(source)
+    if args.backend == "kvm" and any(item.get("_base_binding") or item.get("image_path") for item in config["platforms"]):
+        trace.stage("source")
+        from .storage import Storage
+
+        storage = Storage()
+        binding = managed_owned.capture(storage)
+        with managed_owned.transport(binding, storage):
+            from .storage_references import private_pending_claims
+
+            private_pending_claims(store, context)
+            # Immutable warm entries can be fully checked before reserving any
+            # run resources. Absence still means an ordinary cold build.
+            from .base_cache import BaseCache
+
+            cache = BaseCache(storage)
+            for warm_binding in {
+                item["_base_binding"]["key"]: item["_base_binding"]
+                for item in config["platforms"] if item.get("_base_binding")
+            }.values():
+                cache.lookup(warm_binding)
+            if any(item.get("image_path") for item in config["platforms"]):
+                binding = managed_owned.resolve_imports(binding, config["platforms"], raw_import_paths, storage)
+                with lock(store.root / ".storage-graph.lock"):
+                    private_pending_claims(store, context)
+        # Import bindings are a distinct creation-time family; enter that exact
+        # recorded transport before allocating, without changing platform config.
+        with managed_owned.transport(binding, storage):
+            data = store.allocate(
+                args.backend, context, discover, role, args.scenario, managed_cache_owned=binding,
+                _startup=startup_current(),
+            )
+    else:
+        data = store.allocate(args.backend, context, discover, role, args.scenario, _startup=startup_current())
     run_id = data["id"]
+    trace.stage("identity")
     # Public control identity: first stdout line, flushed before ANY worker.
     # Consumers latch it once; later worker output must never replace it.
     print("Run ID: " + run_id, flush=True)
+    trace.emit("identity_emitted")
+    trace.stage("execution")
     directory = store.directory(run_id)
     with lock(directory / ".supervisor.lock", blocking=False):
         # Recovery may have acquired this lock immediately after allocation.
@@ -284,6 +367,14 @@ def run(args, store: Store) -> int:
         data["mutation_protocol"] = "sealed-v1"
         data["operations"] = []
         data["admission_protocol"] = admission.PROTOCOL
+        if getattr(args, "failure_diagnostics", False):
+            from . import diagnostics
+
+            data["failure_diagnostics"] = {
+                "profile": diagnostics.PROFILE, "profile_digest": diagnostics.DIGEST,
+                "started_at": diagnostics.now(), "state": "requested",
+                "source": diagnostic_source,
+            }
         admission.initialize(store, run_id)
         store.save(data)
         environment.update(
@@ -304,8 +395,16 @@ def run(args, store: Store) -> int:
         result = 1
         child = None
         try:
+            molecule_command = ["molecule", "test", "--scenario-name", args.scenario]
+            if environment.get("IDARSI_PROGRESS_PROTOCOL") == "1":
+                try:
+                    from .progress_bridge import molecule_argv
+
+                    molecule_command = molecule_argv(environment, args.scenario, REPO)
+                except BaseException:
+                    pass  # Optional telemetry must not change managed execution.
             child = spawn(
-                store, data, ["molecule", "test", "--scenario-name", args.scenario],
+                store, data, molecule_command,
                 environment, str(role),
             )
             import time
@@ -319,8 +418,33 @@ def run(args, store: Store) -> int:
                 if result < 0:
                     result = 128 - result
         finally:
+            diagnostic_barrier_failed = False
+            if (getattr(args, "failure_diagnostics", False) and child is not None
+                    and child.returncode is not None and child.returncode > 0 and not cancelled):
+                from .diagnostics import DiagnosticBarrierFailure, collect_before_cleanup
+
+                try:
+                    collect_before_cleanup(store, run_id, child.returncode, lambda: bool(cancelled))
+                except DiagnosticBarrierFailure:
+                    diagnostic_barrier_failed = True
+                    try:
+                        print("Diagnostics authority/session uncertain; resources and lease retained.",
+                              file=sys.stderr, flush=True)
+                    except OSError:
+                        pass
+                except Exception:
+                    # Never expose raw backend output or make evidence a cleanup
+                    # dependency. Ordinary cleanup rechecks all safety barriers.
+                    try:
+                        print("Failure diagnostics unavailable; original exit and cleanup preserved.",
+                              file=sys.stderr, flush=True)
+                    except OSError:
+                        pass  # A closed diagnostic sink cannot suppress cleanup.
+            if cancelled:
+                result = 128 + cancelled[0]
             try:
-                cleanup_locked(store, run_id)
+                if not diagnostic_barrier_failed:
+                    cleanup_locked(store, run_id)
             except (RunError, OSError, ValueError, KeyError, TypeError) as exc:
                 print("Cleanup failed; lease retained: " + str(exc), file=sys.stderr)
                 result = result or 1
@@ -355,6 +479,15 @@ def main(argv=None) -> int:
     start = commands.add_parser("run", help="Run the full Molecule test sequence")
     start.add_argument("--backend", choices=("kvm", "podman"), required=True)
     start.add_argument("--scenario", required=True)
+    start.add_argument("--startup-request", help="Optional fresh 32-lowercase-hex startup receipt nonce")
+    commands.add_parser("inspect-startup", help="Read-only exact startup receipt inspection").add_argument("nonce")
+    commands.add_parser("inspect-startup-debug", help="Read-only non-authoritative startup diagnostics").add_argument("nonce")
+    start.add_argument(
+        "--failure-diagnostics", action="store_true",
+        help=("Opt in to systemd-failed-v1 before supervisor resource deletion. "
+              "Best-effort redaction; journals may contain secrets. KVM provisioning SSH "
+              "does NOT authenticate the host key. Default off; no installs or escalation."),
+    )
     start.add_argument("role", nargs="?", default=".", help="Role checkout (default: cwd)")
     commands.add_parser("list")
     for name in ("inspect", "cleanup"):
@@ -384,8 +517,31 @@ def main(argv=None) -> int:
     internal = commands.add_parser("_lifecycle", help="Internal synchronous lifecycle adapter")
     internal.add_argument("action", choices=("create", "destroy"))
     internal.add_argument("run_id")
+    diagnostic = commands.add_parser("_diagnostics", help=argparse.SUPPRESS)
+    diagnostic.add_argument("run_id")
+    diagnostic.add_argument("attempt")
     args = parser.parse_args(argv)
     os.umask(0o077)
+    if args.command in ("inspect-startup", "inspect-startup-debug"):
+        from . import startup_requests
+
+        try:
+            inspect = startup_requests.inspect
+            if args.command == "inspect-startup-debug":
+                from .startup_trace import inspect
+            result = inspect(Store.open_existing(), args.nonce)
+            if args.command == "inspect-startup-debug":
+                text = json.dumps(result, sort_keys=True, ensure_ascii=False)
+                if len(text.encode("utf-8")) + 1 > startup_requests.LIMIT:
+                    raise RunError("startup_debug_output_oversized")
+                print(text)
+            else:
+                print(json.dumps(result, sort_keys=True))
+            return 0
+        except (RunError, OSError, ValueError, KeyError, TypeError):
+            print("test-run: startup " + ("debug" if args.command == "inspect-startup-debug" else "inspection")
+                  + " unavailable", file=sys.stderr)
+            return 1
     if args.command == "recover-destroy":
         from . import recovery
         from .recovery_host import canonical_uuid
@@ -426,6 +582,10 @@ def main(argv=None) -> int:
     try:
         store = Store()
         if args.command == "run":
+            if args.startup_request is not None:
+                from . import startup_requests
+
+                return startup_requests.run(args, store, run)
             return run(args, store)
         if args.command == "inspect":
             print(json.dumps(store.load(args.run_id), indent=2))
@@ -436,6 +596,16 @@ def main(argv=None) -> int:
             cleanup(store, args.run_id)
         elif args.command == "_lifecycle":
             lifecycle(store, args.action, args.run_id)
+        elif args.command == "_diagnostics":
+            from .diagnostics import worker
+
+            try:
+                worker(store, args.run_id, args.attempt)
+            except Exception:
+                # Diagnostic boundary intentionally hides all payloads and
+                # exception details; failure never changes lifecycle authority.
+                print("Failure diagnostics unavailable.", file=sys.stderr)
+                return 1
         else:
             failed = False
             for data in store.runs():

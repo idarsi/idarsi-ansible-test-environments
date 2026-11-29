@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from fixture_umask import current_umask, preserve_umask
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -17,6 +18,57 @@ from isolated_runs import context
 from isolated_runs import cli
 from isolated_runs.cli import cleanup_locked
 from isolated_runs.state import RunError, Store
+
+
+class ControllerPrefixTests(unittest.TestCase):
+    def test_startup_capability_binds_selected_prefix_not_python_symlink_or_caller_echo(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            prefix = root / "selected-controller"
+            (prefix / "bin").mkdir(parents=True)
+            host_python = root / "host-python"
+            host_python.write_text("synthetic interpreter target, never executed")
+            (prefix / "bin/python").symlink_to(host_python)
+            alias = root / "controller-alias"
+            alias.symlink_to(prefix, target_is_directory=True)
+            args = type("Args", (), {"role": str(root), "backend": "podman", "scenario": "fixture"})()
+            config = {
+                "platforms": [], "ansible": {"env": {"IDARSI_MOLECULE_BACKEND": "podman"}},
+                "_idarsi_effective_scenario": "fixture", "_idarsi_effective_role": str(root),
+                "_idarsi_effective_ephemeral": str(root / "ephemeral"),
+                "driver": {"safe_files": [str(root / "ephemeral/collections/*")]},
+                "controller_prefix": "/fixture/untrusted-config-value",
+            }
+            with patch.dict(os.environ, {"VIRTUAL_ENV": "/fixture/untrusted-environment"}, clear=True), \
+                    patch.object(sys, "prefix", str(alias)), \
+                    patch.object(sys, "executable", str(alias / "bin/python")), patch.object(
+                        context, "validate_platforms", side_effect=lambda _, p, *a, **kw: p,
+                    ):
+                result, _ = context.resolved(args, Store(root / "state"), existing_config=config)
+                self.assertEqual(["startup_requests:v1"], result["startup_requests"])
+                self.assertEqual(str(prefix.resolve()), result["controller_prefix"])
+                self.assertNotEqual(str(Path(sys.executable).resolve().parent.parent),
+                                    result["controller_prefix"])
+
+    def test_unusable_prefix_cannot_advertise_startup_capability(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            file = root / "not-a-directory"
+            file.write_text("fixture")
+            args = type("Args", (), {"role": str(root), "backend": "podman", "scenario": "fixture"})()
+            config = {
+                "platforms": [], "ansible": {"env": {"IDARSI_MOLECULE_BACKEND": "podman"}},
+                "_idarsi_effective_scenario": "fixture", "_idarsi_effective_role": str(root),
+                "_idarsi_effective_ephemeral": str(root / "ephemeral"),
+                "driver": {"safe_files": [str(root / "ephemeral/collections/*")]},
+            }
+            store = Store(root / "state")
+            for prefix in ("", "relative-controller", str(root / "missing"), str(file)):
+                with self.subTest(prefix=prefix), patch.dict(os.environ, {}, clear=True), \
+                        patch.object(sys, "prefix", prefix), patch.object(context, "validate_platforms") as validate:
+                    with self.assertRaises((RunError, OSError)):
+                        context.resolved(args, store, existing_config=config)
+                validate.assert_not_called()
 
 
 class DirectContextTests(unittest.TestCase):
@@ -302,6 +354,7 @@ class DirectContextTests(unittest.TestCase):
                 self.assertEqual(context.resolved(args, store)[0]["mode"], "supervised")
                 cli.lifecycle(store, "destroy", data["id"])
 
+    @preserve_umask
     def test_supervised_inspect_includes_manifest_as_single_json_object(self):
         result = {"mode": "supervised", "generation": "generation"}
         output = io.StringIO()
@@ -314,6 +367,7 @@ class DirectContextTests(unittest.TestCase):
             self.assertEqual(context.main([
                 "inspect", "--backend", "podman", "--scenario", "podman-test",
             ]), 0)
+            self.assertEqual(0o077, current_umask(), "The real CLI's private policy remains active inside its test")
             self.assertEqual(json.loads(output.getvalue())["manifest"]["subnet"], "10.0.0.0/24")
 
     def test_initial_destroy_preserves_collections_and_allocates_nothing(self):

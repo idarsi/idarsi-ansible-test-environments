@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Read existing durable ledger only; never deletion or settlement authority."""
+import sys
+
+sys.dont_write_bytecode = True
+
+from isolated_runs.retained_inventory import main
+
+if __name__ == "__main__":
+    sys.exit(main())

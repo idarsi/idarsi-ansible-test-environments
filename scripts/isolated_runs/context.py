@@ -10,8 +10,8 @@ import stat
 import sys
 import uuid
 
-from .backends import Backend, REPO, validate_platforms
-from . import admission
+from .backends import Backend, REPO, base_image_mode, validate_platforms
+from . import admission, managed_owned
 from . import guest_control
 from .cli import lifecycle, parse_configuration
 from .discovery import discover, podman_context
@@ -37,6 +37,8 @@ def read_private(path: Path) -> dict:
 def require_completed(data: dict, quiescent: bool = True) -> None:
     """A negative backend query is never proof of cancellation."""
     for operation in data.get("operations", []):
+        if "managed_cache_owned" in data and operation.get("outcome") not in (None, "stopped", "FAILED"):
+            raise RunError("Unsupported managed-owned mutation outcome")
         if (
             operation.get("completion") != operation["id"]
             or operation.get("action") not in ("create", "destroy") + guest_control.ACTIONS
@@ -51,6 +53,10 @@ def require_completed(data: dict, quiescent: bool = True) -> None:
             from .cooperative_stop import validate_stopped_seal
 
             validate_stopped_seal(data, operation)
+        if operation.get("outcome") == "FAILED":
+            from .cooperative_stop import validate_failed_seal
+
+            validate_failed_seal(data, operation)
         if operation["action"] in guest_control.ACTIONS:
             guest_control.validate_operation(operation, data)
     if quiescent and any(members(worker) for worker in data["workers"]):
@@ -64,9 +70,6 @@ def resolved(args: argparse.Namespace, store: Store, *, existing_config=None, _e
         raise RunError("Invalid scenario name")
     config = existing_config if existing_config is not None else parse_configuration(
         role, args.scenario, dict(os.environ), direct=True,
-    )
-    config["platforms"] = validate_platforms(
-        args.backend, config.get("platforms"), role / "molecule" / args.scenario,
     )
     backends = [
         config.get(section, {}).get("env", {}).get("IDARSI_MOLECULE_BACKEND")
@@ -108,12 +111,26 @@ def resolved(args: argparse.Namespace, store: Store, *, existing_config=None, _e
     ):
         if os.environ.get(key) and Path(os.environ[key]).resolve() != expected:
             raise RunError("Molecule project/scenario directory binding mismatch")
+    from .diagnostics import DIGEST, require_capability
+    from .startup_requests import CAPABILITY as STARTUP_CAPABILITY
+
+    require_capability()
+    if not sys.prefix or not Path(sys.prefix).is_absolute():
+        raise RunError("Startup capability requires an absolute controller prefix")
+    controller_prefix = Path(sys.prefix).resolve(strict=True)
+    if not controller_prefix.is_dir():
+        raise RunError("Startup capability requires a controller prefix directory")
+
     result = {
         "schema": SCHEMA, "mode": "direct", "role": str(role),
         "scenario": args.scenario, "backend": args.backend,
         "ephemeral_directory": str(ephemeral),
         "collections_directory": str(ephemeral / "collections"), "generation": None,
         "lifecycle_modes": ["direct", "supervised"], "effective_config_validated": True,
+        "failure_diagnostics": ["failure_diagnostics:v1"],
+        "failure_diagnostics_profiles": {"systemd-failed-v1": DIGEST},
+        "startup_requests": [STARTUP_CAPABILITY],
+        "controller_prefix": str(controller_prefix),
     }
     if args.backend == "kvm":
         result.update(
@@ -161,6 +178,17 @@ def resolved(args: argparse.Namespace, store: Store, *, existing_config=None, _e
         ):
             raise RunError("Supervised binding mismatch: session")
         result.update(mode="supervised", generation=data["id"])
+    if markers and data.get(managed_owned.KEY, {}).get("protocol") == managed_owned.COPY_PROTOCOL:
+        from .storage import Storage
+
+        config = managed_owned.existing_copy_configuration(
+            data, config, role / "molecule" / args.scenario, Storage(),
+        )
+    else:
+        config["platforms"] = validate_platforms(
+            args.backend, config.get("platforms"), role / "molecule" / args.scenario,
+            cache_mode=base_image_mode(config) if args.backend == "kvm" else None,
+        )
     return result, config
 
 
@@ -298,6 +326,8 @@ def direct(args: argparse.Namespace, store: Store, result: dict, config: dict) -
             if args.action == "destroy":
                 mapping(result, [])
                 return result
+            if args.backend == "kvm" and any(item.get("_base_binding") for item in config["platforms"]):
+                raise RunError("New managed-cache generations require the live supervised execution contract")
             # Allocate the authoritative manifest BEFORE publishing its pointer.
             data = store.allocate(
                 args.backend, {"podman": podman_context(), "libvirt": "qemu:///system"},

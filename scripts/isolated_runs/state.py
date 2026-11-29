@@ -16,6 +16,33 @@ class RunError(RuntimeError):
     """An operation could not be proved safe."""
 
 
+class _NoStartupDiagnostics:
+    """No-op sink when optional diagnostics cannot be imported."""
+
+    def emit(self, *args, **kwargs):
+        pass
+
+    stage = failed = receipt_failed = deadline = emit
+
+    def recording(self, *args):
+        return contextlib.nullcontext()
+
+    def inventory(self):
+        return contextlib.nullcontext({"attempt": 1, "reason": "other"})
+
+
+_NO_STARTUP_DIAGNOSTICS = _NoStartupDiagnostics()
+
+
+def startup_diagnostics():
+    """Contain failures ONLY loading the diagnostic sink, never core execution."""
+    try:
+        from . import startup_trace
+    except BaseException:
+        return _NO_STARTUP_DIAGNOSTICS
+    return startup_trace
+
+
 def fsync_directory(path: Path) -> None:
     """Persist directory entries without following a substituted directory."""
     fd = os.open(str(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -178,10 +205,20 @@ class Store:
                 result.append(self.load(path.name))
         return result
 
-    def allocate(self, backend: str, context: dict, discover, role: Path, scenario: str) -> dict:
+    def allocate(self, backend: str, context: dict, discover, role: Path, scenario: str, *,
+                 managed_cache_owned=None, _startup=None) -> dict:
         """Discovery and reservation share one lock; a manifest IS the lease."""
+        trace = startup_diagnostics()
+
+        trace.stage("allocation")
+        if managed_cache_owned is not None and backend != "kvm":
+            raise RunError("Managed owned capability requires a new KVM generation")
         with lock(self.root / ".allocator.lock"):
+            trace.stage("discovery")
+            trace.emit("discovery_entered")
             occupied = list(discover())
+            trace.emit("discovery_completed")
+            trace.stage("allocation")
             for run in self.runs():
                 if run["status"] != "cleaned":
                     occupied.append(ipaddress.ip_network(run["subnet"]))
@@ -196,7 +233,9 @@ class Store:
                     break
             if subnet is None:
                 raise RunError("No disjoint private /24 available")
-            run_id = str(uuid.uuid4())
+            run_id = str(uuid.uuid4()) if _startup is None else _startup.generation
+            if _startup is not None:
+                _startup.before_commit(self, backend, role, scenario)
             private_directory(self.root / run_id)
             private_directory(self.root / ".work")
             private_directory(self.root / ".work" / run_id)
@@ -207,5 +246,10 @@ class Store:
                 "role": str(role), "scenario": scenario, "network": None,
                 "guests": [], "workers": [], "config": None,
             }
+            if managed_cache_owned is not None:
+                data["managed_cache_owned"] = managed_cache_owned
             self.save(data)
+            trace.emit("manifest_committed")
+            if _startup is not None:
+                _startup.allocated()
             return data

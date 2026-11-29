@@ -8,6 +8,53 @@ from .state import RunError, Store, lock
 
 MUTATION_DRAIN_TIMEOUT = 120
 _CREATE_CHECKPOINTS = frozenset({"before-network", "before-guest", "guest-readiness"})
+_FAILED_CHECKPOINTS = frozenset({
+    "cache-acquire-source", "cache-lookup", "cache-publication-entry-source", "cache-final-source",
+    "builder-domain-removed-pending-claims",
+    "guest-base-before-publication", "guest-base-before-customize",
+})
+
+
+class SettledCreateFailure(RunError):
+    """Only an audited deterministic source check after all preceding RPCs settle."""
+
+    def __init__(self, run_id, checkpoint):
+        super().__init__("Managed create failed at a settled source-validation boundary")
+        self.run_id, self.checkpoint = run_id, checkpoint
+
+
+def validate_failed_seal(data, operation):
+    from .managed_owned import COPY_PROTOCOL, IMPORT_PROTOCOL, KEY, PROTOCOL
+
+    if (
+        type(data.get(KEY)) is not dict or data[KEY].get("protocol") not in (PROTOCOL, IMPORT_PROTOCOL, COPY_PROTOCOL)
+        or data.get("mode") != "supervised"
+        or data.get("admission_protocol") != admission.PROTOCOL
+        or data.get("mutation_protocol") != "sealed-v1" or operation["action"] != "create"
+        or operation.get("failure_checkpoint") not in _FAILED_CHECKPOINTS
+        or operation.get("outcome") != "FAILED" or operation.get("completion") != operation["id"]
+        or "instances_ready" in data
+    ):
+        raise RunError("Invalid settled failed-create seal")
+
+
+def seal_failed_create(store, run_id, operation_id, failure):
+    """No timeout, unknown exception or failed journal write may reach this seal."""
+    data = store.load(run_id)
+    operation = data["operations"][-1]
+    if (
+        type(failure) is not SettledCreateFailure or failure.run_id != run_id
+        or failure.checkpoint not in _FAILED_CHECKPOINTS or data.get("status") != "running"
+        or operation["id"] != operation_id or operation["action"] != "create"
+        or operation.get("completion") is not None
+        or operation.get("worker") not in data["workers"]
+        or operation["worker"] != admission.registered_current(data)
+    ):
+        raise RunError("Invalid settled failed-create completion binding")
+    operation.update(completion=operation_id, outcome="FAILED", failure_checkpoint=failure.checkpoint)
+    data.pop("instances_ready", None)
+    validate_failed_seal(data, operation)
+    store.save(data)
 
 
 class CreateStopped(RunError):

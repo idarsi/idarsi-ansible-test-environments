@@ -1,5 +1,22 @@
 # Idarsi Ansible Test Environments
 
+Optional supervised failure diagnostics are **default off**:
+`scripts/test-run run --backend kvm --scenario example --failure-diagnostics ROLE`.
+The fixed `systemd-failed-v1` profile retains bounded failed-service properties
+and current-boot journal excerpts **before supervisor-owned deletion**, not
+before every scenario cleanup action. It never changes the original failure
+exit or grants cleanup authority. No role metadata, installation or privilege
+fallback is needed. **Best-effort redaction is not a secrecy guarantee; KVM
+provisioning SSH does not authenticate host keys.**
+See the [v1 capability, lifecycle, trust and artifact contract](docs/isolated-test-runs.md#optional-failure-diagnostics-v1).
+Bounded native diagnostics qualification passed on Fedora 44: a controlled
+post-readiness verify failure preserved exit 2, retained private failed-service
+evidence and completed SEALED supervisor cleanup. The original-role TUI plan/
+capability check also passed; this was not another full PostgreSQL run or GUI
+history-persistence proof. See the [acceptance and source bounds](TESTING.md#failure-diagnostics-v1-native-acceptance-2026-11-28).
+The final shared-helper commit and separate TUI consumer pin updates remain
+pending; earlier lifecycle acceptance alone does not qualify diagnostics.
+
 Experimental concurrent-run isolation is available through
 [`scripts/test-run`](docs/isolated-test-runs.md). It uses per-run networks,
 subnets and identity-checked cleanup. It is opt-in; legacy commands are
@@ -62,6 +79,31 @@ Install only one backend or choose a different Ansible line with:
 ./install.sh podman ansible-min
 ./install.sh kvm ansible-next
 ```
+
+Normal KVM installation (`./install.sh kvm` or `make install PROFILE=kvm`) does
+**not** install a root namespace witness. New supervised managed-cache generations
+use the prospective [cooperative owned-resource contract](docs/isolated-test-runs.md#prospective-managed-cache-owned-execution):
+ordinary libvirt authorization, the protected local compatibility socket,
+original live supervision and private non-exported owned resources. No sudo
+witness or new sudoers grant is required for that execution path.
+New supervised qualified local `image_path` imports use a
+[distinct copied-import profile](docs/isolated-test-runs.md#prospective-supervised-local-image-imports):
+the selected standalone image is copied byte-for-byte into the prepared immutable
+cache before allocation. The original image, role input and selected OS are unchanged;
+only the verified copy becomes the runtime backing. This is not ISO-build provenance.
+Automatic shared copying requires already-readable input and searchable ancestors
+for every POSIX permission class, with no access/default ACLs. Private images refuse;
+original paths/security provenance remain private, not in shared cache metadata.
+Copied-cache v3 permits only an enforcing-targeted, fresh-path-policy-verified
+one-way SELinux user normalization on the published copied base. A private
+monotonic epoch ledger prevents reversal; old entries are not silently enrolled.
+The actual original PostgreSQL TUI path passed bounded v3 campaign 364, including
+SEALED cleanup, on the Fedora 44 controller. See the
+[source-qualified acceptance and limits](TESTING.md#original-image-tui-v3-acceptance-2026-11-28);
+approved label normalization is distinguished from unchanged copy content/DAC.
+Ordinary direct image imports retain their existing lifecycle.
+The separate [optional historical namespace witness](docs/namespace-witness.md)
+is not a cache prerequisite or general orphan-recovery authority.
 
 For the KVM profile, the installer reuses configured install sources or
 searches `/var/lib/libvirt/boot` for Rocky Linux 9 and 10 Minimal ISOs. If any
@@ -133,6 +175,9 @@ run `./uninstall.sh --remove-host-packages`; that option removes only packages
 recorded as installed by this repository. Destroy KVM guests from their role
 scenarios before uninstalling.
 
+Uninstall leaves the machine-wide namespace observer in place for other
+users/checkouts; it is not automatically deleted or downgraded.
+
 Installer state is stored outside the clone under
 `${XDG_STATE_HOME:-~/.local/state}/idarsi-ansible-test-environments/`.
 
@@ -168,3 +213,7 @@ for exact-run retry and the remaining backend recovery limitations.
 KVM guest installation/SSH polling can stop at a completed-host-command boundary;
 cleanup then uses exact-UUID `virsh destroy` for forced guest poweroff before
 private disk/network removal. A stopped-create seal is not test success.
+
+## License
+
+This project is licensed under the [MIT](LICENCE) license.

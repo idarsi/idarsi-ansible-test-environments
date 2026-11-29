@@ -1,6 +1,7 @@
 """Fail-closed resolution of local libvirt disk and backing-file references."""
 
 import json
+import os
 from pathlib import Path
 import re
 import stat
@@ -461,6 +462,96 @@ def assert_pending_unused(store, context: dict, own_run_id: str, disk: dict) -> 
             source = guest.get("source_chain")
             if source:
                 reject_reference([Path(item["path"]) for item in validated_chain(source)], disk)
+
+
+class PendingDependencyRefusal(RunError):
+    """Deterministic serialized pending-claim refusal, never an RPC/I/O failure."""
+
+
+def private_pending_claims(store, context: dict, own_run_id=None) -> list:
+    """Validate recorded claims structurally, without resolving/opening old files.
+
+    This does not validate old storage identities or grant old-run cleanup.
+    Called before prospective allocation and again under the mutation graph lock.
+    """
+    if type(context) is not dict or context.get("libvirt") != "qemu:///system":
+        raise PendingDependencyRefusal("Unsupported prospective pending context")
+    claims = []
+    for data in store.runs():
+        if data["id"] == own_run_id or data["status"] == "cleaned":
+            continue
+        if data["backend"] == "podman":
+            continue
+        if data["backend"] != "kvm":
+            raise PendingDependencyRefusal("Unsupported outstanding backend")
+        if data["context"] != context or context.get("libvirt") != "qemu:///system":
+            raise PendingDependencyRefusal("Outstanding KVM run context differs")
+        if not isinstance(data.get("guests"), list):
+            raise PendingDependencyRefusal("Malformed pending guest claims")
+        for guest in data["guests"]:
+            if not isinstance(guest, dict):
+                raise PendingDependencyRefusal("Malformed pending guest claim")
+            if "source_chain" not in guest:
+                continue
+            record = guest["source_chain"]
+            if (
+                type(record) is not dict or set(record) != {"version", "complete", "provenance", "members"}
+                or type(record["version"]) is not int or record["version"] != 1
+                or record["complete"] is not True or record["provenance"] != "qemu-img-before-start"
+                or type(record["members"]) is not list or not 1 <= len(record["members"]) <= 64
+            ):
+                raise PendingDependencyRefusal("Unsupported serialized pending chain")
+            paths, identities = set(), set()
+            for index, item in enumerate(record["members"]):
+                if (
+                    type(item) is not dict or set(item) != {"path", "device", "inode", "format"}
+                    or item["format"] not in ("raw", "qcow2")
+                    or type(item["path"]) is not str or "\0" in item["path"]
+                    or not item["path"].startswith("/") or item["path"].startswith("//")
+                    or not Path(item["path"]).name
+                    or str(Path(item["path"])) != item["path"] or ".." in Path(item["path"]).parts
+                    or type(item["device"]) is not int or item["device"] < 0
+                    or type(item["inode"]) is not int or item["inode"] <= 0
+                    or (item["format"] == "raw" and index != len(record["members"]) - 1)
+                ):
+                    raise PendingDependencyRefusal("Malformed serialized pending chain member")
+                identity = (item["device"], item["inode"])
+                if item["path"] in paths or identity in identities:
+                    raise PendingDependencyRefusal("Cyclic serialized pending chain")
+                paths.add(item["path"])
+                identities.add(identity)
+                claims.append(item)
+    return claims
+
+
+def assert_private_pending_unused(store, context, owner_id, guest_id, disk, storage) -> None:
+    """Graph-locked prospective private candidate only; never a caller bypass.
+
+    A disjoint recorded claim is not proof that its old chain is currently valid.
+    Cooperative writers may not alias/export these private candidate inodes.
+    """
+    from . import managed_owned
+    from . import admission
+
+    data = store.load(owner_id)
+    if (
+        managed_owned.KEY not in data or data.get("mode") != "supervised"
+        or data.get("mutation_protocol") != "sealed-v1"
+        or data.get("admission_protocol") != admission.PROTOCOL
+    ):
+        raise RunError("Private pending checks require original prospective capability")
+    managed_owned.validate(data[managed_owned.KEY], storage)
+    if not eligible_private_disk(store, context, owner_id, guest_id, disk, storage.root):
+        raise RunError("Private pending checks require original private publication")
+    with storage.directory() as fd:
+        info = storage.verify(disk, fd)
+        if info is None or info.st_uid != os.getuid():
+            raise RunError("Private pending candidate owner or inode changed")
+    for item in private_pending_claims(store, context, owner_id):
+        if item["path"] == disk["path"] or (
+            item["device"], item["inode"]
+        ) == (disk["device"], disk["inode"]):
+            raise PendingDependencyRefusal("Private disk has a recorded pending managed dependency")
 
 
 def assert_disk_unused(root, disk: dict) -> None:

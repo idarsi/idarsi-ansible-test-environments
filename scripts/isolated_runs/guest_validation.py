@@ -11,7 +11,7 @@ import sys
 from typing import BinaryIO
 import uuid
 
-from . import admission, context
+from . import admission, context, managed_owned
 from .backends import Backend, kvm_instance
 from .guest_control import ACTIONS, comparable_configuration, validate_interface
 from .discovery import VIRSH, command, libvirt_networks
@@ -76,7 +76,7 @@ def binding(data: dict, args: argparse.Namespace) -> None:
         or not all(isinstance(op, dict) for op in operations)
         or operations[0].get("action") != "create"
         # A cooperative stopped seal permits cleanup, not guest readiness.
-        or operations[0].get("outcome") == "stopped"
+        or operations[0].get("outcome") in ("stopped", "FAILED")
         or any(op.get("action") not in ACTIONS for op in operations[1:])
         or any(not isinstance(op.get("id"), str) or not op["id"] for op in operations)
         or len({op["id"] for op in operations}) != len(operations)
@@ -103,6 +103,7 @@ def binding(data: dict, args: argparse.Namespace) -> None:
 
 
 @tagged("NETWORK_OBSERVATION")
+@managed_owned.backend_scope
 def observations(backend: Backend, guest: dict, address: str) -> None:
     """Only fresh read-only native observations; no SSH or peer-key attestation."""
     data = backend.data
