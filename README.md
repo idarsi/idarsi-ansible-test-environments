@@ -65,7 +65,7 @@ containerized Ansible controller.
 Clone this repository on Rocky Linux 10 or Fedora 43/44/45 and run the
 installer as your regular user. It uses `sudo` when installing host packages or writing the shared KVM
 ISO into libvirt's boot directory. By default, it
-prepares both backends and installs the `ansible-current` venv:
+prepares both backends once and installs all three Ansible venvs:
 
 ```bash
 ./install.sh
@@ -76,12 +76,19 @@ ansible-lint --profile production
 molecule test
 ```
 
-Install only one backend or choose a different Ansible line with:
+The installer reports activation commands for `ansible-min`, `ansible-current`,
+and `ansible-next`. Choose an environment by sourcing its activation script.
+Install only one backend or choose a single Ansible line with:
 
 ```bash
 ./install.sh podman ansible-min
 ./install.sh kvm ansible-next
 ```
+
+`make install` uses the same all-environments default. Set
+`ENVIRONMENT=ansible-next` (or another supported line) to install only one
+environment; `make setup-venv` remains a single-environment operation and
+defaults to `ansible-current`.
 
 Normal KVM installation (`./install.sh kvm` or `make install PROFILE=kvm`) does
 **not** install a root namespace witness. New supervised managed-cache generations
