@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset LIBGUESTFS_BACKEND
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
@@ -19,6 +20,7 @@ EOF
 chmod +x "$tmp/scenario/scripts/kvm-base-image"
 cat >"$tmp/bin/virsh" <<'SH'
 #!/usr/bin/env bash
+[[ ! ${LIBGUESTFS_BACKEND+x} ]] || exit 91
 case "$*" in *dominfo*) exit 1;; *net-info*) echo 'Active: yes';; esac
 SH
 cat >"$tmp/bin/qemu-img" <<'SH'
@@ -36,9 +38,16 @@ echo private >"$key"; echo public >"$key.pub"
 SH
 cat >"$tmp/bin/virt-customize" <<'SH'
 #!/usr/bin/env bash
+printf 'virt-customize backend=%s\n' "${LIBGUESTFS_BACKEND:-}" >>"$CALL_LOG"
+[[ ${LIBGUESTFS_BACKEND:-} == direct ]] || exit 90
 exit 1
 SH
-for tool in virt-install virt-sysprep; do printf '#!/usr/bin/env bash\nexit 90\n' >"$tmp/bin/$tool"; done
+printf '#!/usr/bin/env bash\nexit 90\n' >"$tmp/bin/virt-install"
+cat >"$tmp/bin/virt-sysprep" <<'SH'
+#!/usr/bin/env bash
+printf 'virt-sysprep backend=%s\n' "${LIBGUESTFS_BACKEND:-}" >>"$CALL_LOG"
+[[ ${LIBGUESTFS_BACKEND:-} == direct ]]
+SH
 chmod +x "$tmp/bin"/*
 cat >"$tmp/bin/ln" <<'SH'
 #!/usr/bin/env bash
@@ -73,7 +82,9 @@ rm -f "$overlay"
 unset OVERLAY_COLLISION OVERLAY_PATH
 
 # Customization failure occurs before virt-install but must still clean overlay.
+: >"$CALL_LOG"
 if run_image; then echo 'Expected virt-customize failure' >&2; exit 1; fi
+grep -q '^virt-customize backend=direct$' "$CALL_LOG"
 [[ ! -e $overlay ]]
 ! grep -q '^virt-install' "$tmp/calls" 2>/dev/null
 
@@ -95,6 +106,17 @@ fi
 rm -f "$overlay"
 unset OVERLAY_COLLISION OVERLAY_PATH
 
+# Auto-mode overlay sysprep must use the direct backend; a later customization
+# failure confirms that sysprep succeeded and cleanup still owns the overlay.
+export KVM_BASE_IMAGE_MODE=auto
+: >"$CALL_LOG"
+if "$tmp/scenario/scripts/kvm-vm" create image-test "$iso" "$kickstart" >"$tmp/out" 2>&1; then
+  echo 'Expected virt-customize failure after overlay sysprep' >&2; exit 1
+fi
+grep -q '^virt-sysprep backend=direct$' "$CALL_LOG"
+grep -q '^virt-customize backend=direct$' "$CALL_LOG"
+[[ ! -e $overlay ]]
+
 # Deliver TERM after link(2) publishes the overlay but before its ownership
 # flag is set. The still-present staging hard link lets cleanup prove identity.
 export SIGNAL_AFTER_LINK=1 OVERLAY_PATH="$overlay"
@@ -111,9 +133,14 @@ unset QEMU_FAIL
 
 # Once virt-install has attempted a domain, libvirt failures must preserve its
 # overlay rather than treating the failed installation as proof of absence.
-printf '#!/usr/bin/env bash\nexit 0\n' >"$tmp/bin/virt-customize"
+cat >"$tmp/bin/virt-customize" <<'SH'
+#!/usr/bin/env bash
+printf 'virt-customize backend=%s\n' "${LIBGUESTFS_BACKEND:-}" >>"$CALL_LOG"
+[[ ${LIBGUESTFS_BACKEND:-} == direct ]]
+SH
 cat >"$tmp/bin/virt-install" <<'SH'
 #!/usr/bin/env bash
+printf 'virt-install backend=%s\n' "${LIBGUESTFS_BACKEND:-}" >>"$CALL_LOG"
 while (($#)); do
   if [[ $1 == --uuid ]]; then echo "$2" >"$CALL_LOG.uuid"; break; fi
   shift
@@ -122,6 +149,7 @@ exit 1
 SH
 cat >"$tmp/bin/virsh" <<'SH'
 #!/usr/bin/env bash
+[[ ! ${LIBGUESTFS_BACKEND+x} ]] || exit 91
 printf '%s\n' "$*" >>"$CALL_LOG.virsh"
 case "$*" in
   *list*)
@@ -142,6 +170,8 @@ for FAILURE in query destroy; do
   : >"$CALL_LOG.virsh"
   if run_image; then echo 'Expected failed installation' >&2; exit 1; fi
   [[ -e $overlay ]]
+  grep -q '^virt-customize backend=direct$' "$CALL_LOG"
+  grep -q '^virt-install backend=$' "$CALL_LOG"
   grep -q 'preserving storage' "$tmp/out"
   if [[ $FAILURE == query ]]; then
     grep -q ' list --all --name$' "$CALL_LOG.virsh"

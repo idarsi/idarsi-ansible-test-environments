@@ -260,7 +260,7 @@ method=auto
 EOF
       chmod 600 "$network_file"
       create_overlay "$install_source"
-      customize=(virt-customize -a "$overlay_tmp_file" --hostname "$instance" --ssh-inject "$ssh_user:file:$key_file.pub")
+      customize=(env LIBGUESTFS_BACKEND=direct virt-customize -a "$overlay_tmp_file" --hostname "$instance" --ssh-inject "$ssh_user:file:$key_file.pub")
       customize+=(--upload "$network_file:/etc/NetworkManager/system-connections/99-idarsi-test.nmconnection" --chown 0:0:/etc/NetworkManager/system-connections/99-idarsi-test.nmconnection --chmod 0600:/etc/NetworkManager/system-connections/99-idarsi-test.nmconnection --selinux-relabel)
       "${customize[@]}" >&2
       publish_overlay
@@ -275,8 +275,8 @@ EOF
       fi
       base_image=$("$(dirname "${BASH_SOURCE[0]}")/kvm-base-image" ensure "$source_arg" "$kickstart_template" "$ssh_user" "$disk_size" "$network" "$uri")
       create_overlay "$base_image"
-      virt-sysprep --operations defaults -a "$overlay_tmp_file" >&2
-      customize=(virt-customize -a "$overlay_tmp_file" --hostname "$instance" --ssh-inject "$ssh_user:file:$key_file.pub")
+      LIBGUESTFS_BACKEND=direct virt-sysprep --operations defaults -a "$overlay_tmp_file" >&2
+      customize=(env LIBGUESTFS_BACKEND=direct virt-customize -a "$overlay_tmp_file" --hostname "$instance" --ssh-inject "$ssh_user:file:$key_file.pub")
       if [[ -n "$ipv4_address" ]]; then
         network_file="$MOLECULE_EPHEMERAL_DIRECTORY/${domain}.nmconnection"
         python3 - "$network_file" "$instance" "$ipv4_address" "$gateway" "$netmask" "$nameserver" <<'PY'
