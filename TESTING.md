@@ -14,21 +14,57 @@ python -B -m unittest discover -s tests -p 'test_setup_venv_collections.py' -v
 bash tests/test-setup-venv-refresh.sh
 ```
 
-## Scoped config-response framing prerequisite
+## Consolidated helper history and config-response protocol
 
 The response-isolation portion of commit
 `7fc510d05cfce04e6dc60d70285e8ed9eee725e5` was backported explicitly for the
-managed-cache work. Unrelated diagnostics and additional parser-position
-reporting were not included. Dependency imports/configuration/shutdown keep
+managed-cache work. History-only integration of the older config-bridge and
+native-guest branches preserves their commits without replacing current guest,
+startup, diagnostics, ownership or cache implementations. The only selected
+runtime addition is numeric JSON parser context: category (`empty` or
+`malformed`), character count, zero-based position and one-based line/column.
+Messages never include raw responses or decoder exception text. Empty,
+warning-prefixed, trailing, BOM and ANSI responses still fail without salvage.
+The existing CLI error boundary suppresses response tracebacks.
+
+Legacy retained-tail operations remain history only, not supported commands,
+modules or profiles. Current strict absence checks, managed ownership and startup
+receipts are unchanged; integration grants no historical evidence or cleanup
+authority and refreshes no frozen source-profile hashes.
+
+Dependency imports/configuration/shutdown keep
 ordinary stdout/stderr on a sink; only one fully serialized response uses the
 private non-inheritable descriptor. Parent imports and existing-only dispatch
-retain their separate behavior.
+retain their separate behavior, including Run ID framing. Protocol tests retain
+their umask-restoration guard.
 
 ```bash
 python -B -m unittest discover -s tests -p 'test_isolated_config_stdout.py' -v
 python -B -m unittest discover -s tests -p 'test_isolated_config_protocol.py' -v
 python -B -m unittest discover -s tests -p 'test_isolated_parser_portability.py' -v
 ```
+
+Use the existing approved `.venv/ansible-current` environment; these focused
+checks install nothing. Aggregate and native qualification belong to the tester;
+the historical acceptance sections below are not new consolidation evidence.
+
+Tester-reported consolidation validation on 2026-11-29:
+
+```bash
+source .venv/ansible-current/bin/activate
+umask 022
+make validate
+```
+
+**PASS: 937 tests in 26.489 seconds, zero failures/errors, two expected skips.**
+The tested source was baseline
+`b5fbf685bd15662f1f67ad7eea35df08a3d78527` plus the four pending task files
+(`TESTING.md`, `docs/isolated-test-runs.md`, `scripts/isolated_runs/cli.py`,
+`tests/test_isolated_config_protocol.py`), before this documentation-only result
+update. The pending history-only merge retained both older branch tips; this is
+not evidence for a clean final merge commit. Runtime code and test bytes are
+unchanged by the result update. This aggregate does not qualify full Molecule,
+native VM execution, GUI behavior or consumer pin updates.
 
 The synthetic protocol matrix covers buffered/unbuffered streams, color,
 Python/OS writes, child output, stream replacement, atexit chatter, serialization

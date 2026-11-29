@@ -1,5 +1,25 @@
 # Shared direct and supervised test runs (experimental)
 
+## Consolidated implementation contract
+
+Older config-bridge and native-guest branch histories are retained without
+reactivating superseded guest, startup, diagnostics or ownership interfaces.
+Legacy retained-tail operations are history only: no command, module or profile
+is introduced by consolidation. Current strict absence checks, managed ownership
+and startup receipts remain authoritative; no frozen source hashes or historical
+evidence are adopted or refreshed.
+
+Config-bridge JSON failures report only an `empty`/`malformed` category and
+numeric character count, zero-based parser position and one-based line/column.
+Raw responses and decoder text are not emitted. Warning prefixes, extra JSON,
+BOM and ANSI contamination remain errors, not repairable input. Response
+stdout/stderr isolation, Run ID framing and existing validation are unchanged.
+See the [protocol checks and source-qualified consolidation result](../TESTING.md#consolidated-helper-history-and-config-response-protocol):
+tester-reported `make validate` passed 937 tests with two expected skips against
+the baseline plus pending changes, before the documentation-only result update.
+This is not clean final-commit, full Molecule, native VM or GUI qualification;
+history preservation itself grants no runtime or cleanup authority.
+
 ## Optional failure diagnostics v1
 
 `test-run run --failure-diagnostics` explicitly selects the only supported

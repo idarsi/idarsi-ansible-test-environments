@@ -23,6 +23,7 @@ PRIVATE = "fixture-credential /private/fixture/config.yml"
 INVALID = (
     "", " \n\t ", PRIVATE, "warning " + PRIVATE + "\n{}",
     "{}\ntrailing " + PRIVATE, '{"credential":"' + PRIVATE + '",',
+    "\ufeff{}", "\x1b[31m{}\x1b[0m",
 )
 
 
@@ -47,11 +48,30 @@ class ConfigProtocolTests(unittest.TestCase):
                 with self.assertRaises(RunError) as caught:
                     cli.parse_configuration(self.role, "kvm-fixture", self.environment)
                 reason = "empty" if not response.strip() else "malformed"
-                self.assertEqual(str(caught.exception), "Molecule config bridge returned " + reason + " JSON response")
+                self.assertRegex(str(caught.exception), self.diagnostic_pattern(reason, len(response)))
+                self.assertLess(len(str(caught.exception)), 200)
                 self.assertTrue(caught.exception.__suppress_context__)
                 self.assertIsNone(caught.exception.__cause__)
                 self.assertNotIn(PRIVATE, str(caught.exception))
                 command.assert_called_once()
+
+    @staticmethod
+    def diagnostic_pattern(reason, length):
+        return (
+            "^Molecule config bridge returned " + reason + " JSON response "
+            + r"\(category=" + reason + ", chars=" + str(length)
+            + r", pos=\d+, line=\d+, column=\d+\)$"
+        )
+
+    def test_parse_position_diagnostics_are_numeric_and_exact(self):
+        with patch.object(cli, "command", return_value='\n  {"x":'):
+            with self.assertRaises(RunError) as caught:
+                cli.parse_configuration(self.role, "kvm-fixture", self.environment)
+        self.assertEqual(
+            str(caught.exception),
+            "Molecule config bridge returned malformed JSON response "
+            "(category=malformed, chars=8, pos=8, line=2, column=8)",
+        )
 
     def test_warning_prefix_or_extra_json_document_is_not_salvaged(self):
         for response in ("warning\n" + json.dumps(self.valid), json.dumps(self.valid) + "\n{}"):
@@ -127,7 +147,12 @@ class ConfigProtocolTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertEqual(output.getvalue(), "")
                 reason = "empty" if not response.strip() else "malformed"
-                self.assertEqual(errors.getvalue(), "test-run: Molecule config bridge returned " + reason + " JSON response\n")
+                self.assertTrue(errors.getvalue().startswith("test-run: "))
+                self.assertTrue(errors.getvalue().endswith("\n"))
+                self.assertRegex(
+                    errors.getvalue().removeprefix("test-run: ").removesuffix("\n"),
+                    self.diagnostic_pattern(reason, len(response)),
+                )
                 self.assertNotIn(PRIVATE, errors.getvalue())
                 self.assertNotIn("Traceback", errors.getvalue())
                 self.assertEqual(store.mock_calls, [])
