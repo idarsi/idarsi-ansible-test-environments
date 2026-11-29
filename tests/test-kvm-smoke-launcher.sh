@@ -41,6 +41,12 @@ for platform in rocky10 fedora44 fedora45; do
   esac
   "$launcher" ansible-current "$iso" "$platform" >/dev/null
   command=$(grep '^export PATH=' "$TMUX_CAPTURE" | head -n1)
+  grep -qFx 'remain-on-exit' "$TMUX_CAPTURE"
+  grep -qFx 'on' "$TMUX_CAPTURE"
+  [[ $command == *'if (( molecule_status == 0 )); then tmux kill-session -t '* ]]
+  [[ $command == *'; fi; exit "$molecule_status"'* ]]
+  console_command=$(grep -F "$(printf '%s' "$tmp/fixture/scripts/kvm-console-wait")" "$TMUX_CAPTURE")
+  [[ $console_command != *'kill-session'* ]]
   if [[ $platform == rocky10 ]]; then
     [[ $command == *"IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10=$(printf '%q' "$(realpath "$iso")")"* && $command == *'-s kvm-smoke '* && $command != *'KVM_BASE_IMAGE_MODE=off'* ]]
   elif [[ $platform == fedora44 ]]; then

@@ -110,7 +110,7 @@ tmux set-window-option -t "$session" remain-on-exit on
 
 source_export_command=
 if [[ -n "$source_value" ]]; then source_export_command="export $(quote "$source_export")=$(quote "$source_value");"; fi
-molecule_command="export PATH=$(quote "$venv/bin"):\$PATH; export IDARSI_TEST_ENVIRONMENT=$(quote "$repo_root"); $source_export_command $base_mode_export export ANSIBLE_COLLECTIONS_PATH=$(quote "$venv/collections"):\${ANSIBLE_COLLECTIONS_PATH:-\$HOME/.ansible/collections:/usr/share/ansible/collections}; export ANSIBLE_VERBOSITY=3 ANSIBLE_NOCOLOR=1 NO_COLOR=1; set -o pipefail; $(quote "$molecule") --debug test -s $(quote "$molecule_scenario") 2>&1 | tee $(quote "$molecule_log"); molecule_status=\${PIPESTATUS[0]}; printf '\\nMolecule exit status: %s\\nLog file: %s\\n' \"\$molecule_status\" $(quote "$molecule_log"); exit \"\$molecule_status\""
+molecule_command="export PATH=$(quote "$venv/bin"):\$PATH; export IDARSI_TEST_ENVIRONMENT=$(quote "$repo_root"); $source_export_command $base_mode_export export ANSIBLE_COLLECTIONS_PATH=$(quote "$venv/collections"):\${ANSIBLE_COLLECTIONS_PATH:-\$HOME/.ansible/collections:/usr/share/ansible/collections}; export ANSIBLE_VERBOSITY=3 ANSIBLE_NOCOLOR=1 NO_COLOR=1; set -o pipefail; $(quote "$molecule") --debug test -s $(quote "$molecule_scenario") 2>&1 | tee $(quote "$molecule_log"); molecule_status=\${PIPESTATUS[0]}; printf '\\nMolecule exit status: %s\\nLog file: %s\\n' \"\$molecule_status\" $(quote "$molecule_log"); if (( molecule_status == 0 )); then tmux kill-session -t $(quote "$session"); fi; exit \"\$molecule_status\""
 console_command="export IDARSI_KVM_PREEXISTING_DOMAINS=$(quote "$before_domains"); $(quote "$repo_root/scripts/kvm-console-wait")"
 
 tmux send-keys -t "$session:0.0" "$molecule_command" C-m
@@ -118,5 +118,5 @@ tmux send-keys -t "$session:0.1" "$console_command" C-m
 printf 'Molecule and guest serial console are running in tmux session %s.\n' "$session"
 printf 'Molecule log: %s\n' "$molecule_log"
 printf 'Console detach key: Ctrl+] (tmux detach: Ctrl+b, then d).\n'
-printf 'Close the tmux session: Ctrl+b, then type :kill-session and press Enter.\n'
+printf 'A successful smoke test closes the session automatically; on failure the session remains for diagnostics. Logs remain available at the paths above.\n'
 exec tmux attach-session -t "$session"
