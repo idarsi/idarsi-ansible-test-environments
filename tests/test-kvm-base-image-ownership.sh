@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Keep an operator's libvirt default from affecting the direct-backend check.
+unset LIBVIRT_DEFAULT_URI
+
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -47,8 +50,10 @@ cat >"$bin/virt-sysprep" <<'SH'
 #!/usr/bin/env bash
 printf 'virt-sysprep uri=%s\n' "${LIBVIRT_DEFAULT_URI:-}" >>"$CALL_LOG"
 printf 'virt-sysprep backend=%s\n' "${LIBGUESTFS_BACKEND:-}" >>"$CALL_LOG"
-[[ ${LIBVIRT_DEFAULT_URI:-} == qemu:///system ]] || exit 1
-[[ ${LIBGUESTFS_BACKEND:-} == libvirt:qemu:///system ]] || exit 1
+printf 'virt-sysprep image-mode=%s\n' "$(stat -c '%a' -- "${@: -1}")" >>"$CALL_LOG"
+[[ -z ${LIBVIRT_DEFAULT_URI:-} ]] || exit 1
+[[ ${LIBGUESTFS_BACKEND:-} == direct ]] || exit 1
+[[ $(stat -c '%a' -- "${@: -1}") == 600 ]] || exit 1
 [[ ${SYSPREP_FAIL:-0} != 1 ]]
 SH
 chmod +x "$mock_repo/scripts"/* "$bin"/*
@@ -138,7 +143,9 @@ done
 unset SYSPREP_FAIL
 : >"$CALL_LOG"
 "$mock_repo/scripts/kvm-base-image" ensure "$tmp/source.iso" "$tmp/kickstart.ks" molecule 10 default qemu:///system >"$tmp/published.stdout" 2>"$tmp/published.stderr"
-grep -q '^virt-sysprep uri=qemu:///system$' "$CALL_LOG"
+grep -q '^virt-sysprep uri=$' "$CALL_LOG"
+grep -q '^virt-sysprep backend=direct$' "$CALL_LOG"
+grep -q '^virt-sysprep image-mode=600$' "$CALL_LOG"
 [[ $(wc -l <"$tmp/published.stdout") -eq 1 ]]
 published_image=$(cat "$tmp/published.stdout")
 [[ -s "$published_image" ]]

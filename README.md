@@ -123,6 +123,12 @@ and saves a sealed OS base qcow2 under
 there, the ISO prompt and installation are skipped. The installer prepares
 that directory for the invoking user, so Molecule can create and remove guest
 overlays without an interactive `sudo` prompt.
+During base-image sealing only, `virt-sysprep` uses libguestfs' direct backend
+so the private mode-0600 staging image is not exposed to the system QEMU service
+account. Direct mode runs QEMU as the invoking user, without sVirt confinement.
+VM lifecycle operations continue to use libvirt. The staging image remains
+private (mode 0600) during direct sysprep; afterward, the published base image
+receives its separately configured libvirt-readable permissions.
 
 RHEL 9 and 10 DVD ISOs already present in `/var/lib/libvirt/boot` are also
 detected (for example, `rhel-9.8-x86_64-dvd.iso` and
