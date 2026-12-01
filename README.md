@@ -1,6 +1,6 @@
 IDARSI-ANSIBLE-TEST-ENVIRONMENTS
 ================================
-**COPYRIGHT** 2026 ^(ida|arsi)$ collective
+**COPYRIGHT** 2026 ^(ida|arsi)$ collective  
 **LICENSE** MIT Licence [LICENCE](LICENCE)  
 **AUTHORS**  
 - Arsi Atomi <arsi@atomi.sh>
