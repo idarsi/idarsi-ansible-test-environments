@@ -464,9 +464,60 @@ resources and lease; no automatic retry, restart or recovery authority is added.
 Normal cleanup accepts fully validated completed guest operations, but refuses
 incomplete ones even when the domain currently appears stopped or absent.
 
+For original supervised `managed-cache-owned-v1` generations, power control
+can compare pending source claims structurally instead of reopening unrelated
+historical files **only** after proving the unique root overlay's original
+private publication, exact platform/base binding, immutable published standalone
+base (including publisher UID, DAC, SELinux label and fingerprint), and strict
+current selected chains. Cache verification is observation-only
+(`advance_label=False`); it never relabels or advances provenance. Dynamic
+libvirt DAC ownership of a running overlay is not a publisher-UID requirement.
+Auto/ISO configurations retain `install_source` and `_base_binding` in the
+original platform: their `image_path` exists only in a local provisioning copy.
+For these platforms the authoritative canonical base path is returned by
+`verify_bound_image` from the exact published binding and must match the guest's
+recorded base and selected chains. Explicit-image platforms additionally retain
+the exact original `image_path` comparison; contradictory source kinds refuse.
+The original live supervisor/descendant, endpoint, namespace, boot and storage
+bindings remain mandatory. Every recorded pending path or device/inode collision
+with the root overlay still refuses power control; a common immutable base is
+not an overlay collision. Foreign-domain explicit references and unsupported,
+unresolved or contradictory evidence retain the existing private-resource
+checks; omitted unrelated foreign backing metadata is not claimed complete.
+These locks coordinate cooperating writers, not arbitrary external libvirt
+mutators. This policy grants power control, not deletion or adoption authority.
+Missing legacy publication proof stays strict; contradictory proof fails closed.
+It does not unseal, reset, clean or reclaim quarantined historical generations.
+
+Storage refusals may append finite phase (`selected_domain`,
+`pending_managed_source`, `foreign_domain_graph`), owner scope, zero-based
+guest/member indices and reason. Guest indices saturate at 65535; member indices
+are bounded by the 64-member chain limit or absent. These fields contain no
+paths, UUIDs, XML or raw exception payloads and never turn a refusal into success.
+They describe newly observed failures only: historical ambiguous errors remain
+unattributed. Structural pending-claim refusals need not carry attribution.
+
 The VM-free regressions are `tests/test_isolated_guest_control.py`; they use
 private temporary state and mocked backend boundaries. They do not establish
 real KVM fault injection, runtime concurrency or interruption acceptance.
+`tests/test_isolated_cache_power.py` adds synthetic private-publication power
+and finite-attribution coverage without touching existing VM resources.
+
+Corrected-source qualification on 2026-12-02 includes the 961-test aggregate
+with two opt-in skips and fresh native hard-power campaigns 395 (current),
+396 (next) and 406 (current with the final PostgreSQL role source). They proved
+owned stop/start of the same domain UUID, failover/rejoin and SQL continuity
+with ordinary authoritative cleanup. See [the qualification record](../TESTING.md#final-corrected-source-qualification--2026-12-02)
+for exact source, controller versions and consumer scope. This is not a full
+platform/protocol matrix or recovery qualification. Campaign 394 remains a
+failed pre-correction run; its later administrator cleanup/admission waiver was
+not normal supervisor success and did not seal its original intent. Historical
+campaign 386's exact failure provenance remains unproved and unattributed.
+
+An outstanding lease/reservation denotes unresolved lifecycle state, not proof
+that a job is still running. Conversely, worker absence does not prove resource
+absence or grant force-release authority. Use supported ownership-aware
+resolution; this power policy introduces no new recovery mechanism.
 
 ### Read-only existing guest proof
 

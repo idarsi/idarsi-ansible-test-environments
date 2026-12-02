@@ -1,5 +1,138 @@
 # Testing
 
+## Cache-owned private-overlay power checks
+
+### Native campaign 394 regression and correction boundary
+
+The 2026-12-02 native campaign exposed a helper regression in the pending
+cache-power patch: `kvm-rocky9-hard-patroni-failure` on `ansible-current`
+failed its first `guest-stop` with `Cache-owned control base binding changed`
+(`selected_domain`, selected guest index 0). This was the helper's incorrect
+source-shape assumption, not incorrect user bindings. The original normalized
+auto/ISO platform has `install_source` and `_base_binding`, **not** `image_path`;
+the backend adds the latter only to its local provisioning copy. The original
+unit fixture invented that field and missed the native shape. The pre-correction
+pending `guest_control.py` SHA-256 was
+`be4745e28955863e58a33995dd0534cf77afbde8a21cb9aa0b608e4672fcf0ea`.
+
+The attempted subsequent start was refused by the incomplete-mutation barrier.
+This failure does not establish VM absence, authorize recovery, or justify
+retroactive intent completion or frozen-source changes. The campaign's retained
+resources were subsequently removed through separate administrator cleanup
+(three VMs and their network), with an operator admission waiver. That was not
+ordinary successful supervisor cleanup: its original unsealed intent remains
+unchanged. This correction was not applied to its frozen execution snapshot.
+
+The same campaign's `kvm-rocky9-etcd-tls-member` cells on `ansible-current`
+and `ansible-next` passed their native sequences. Those are scoped TLS results,
+not hard-power qualification. The other fifteen campaign cells are reported
+`NOT_RUN`, not passes. The previously reported 956-test aggregate pass and
+static review were insufficient to catch this native helper regression.
+
+The corrected fixtures now use real `validate_platforms(..., cache_mode="auto")`
+output without adding `image_path`. A synthetic published cache and the real
+warm `Backend.cached_platform` conversion prove that the original stays
+unchanged while the provisioning copy gets the verified image. Power authority
+comes from the canonical base returned by `verify_bound_image`, with label
+advancement disabled, not from trusting a guest-provided path. Explicit-image
+paths remain exact; contradictory source kinds and substituted bindings,
+paths, inodes or formats refuse before RPC.
+
+Campaign 394 remains a **native failure**. The corrected helper was qualified
+on fresh generations as described below, not by relabelling that failed run.
+The exact historical caller/provenance of campaign 386's earlier image-chain
+failure remains unproved; this change does not retrospectively attribute its
+phase or cause. That older quarantined generation was not touched.
+
+### Final corrected-source qualification — 2026-12-02
+
+Focused implementation review and security gates passed. The tester's approved
+`ansible-current` aggregate passed with **961 tests, two explicit opt-in skips,
+zero failures/errors**, and exit status 0. Unit-test discovery took 27.155s;
+the complete validation command took 106.23s elapsed. Versions were Python
+3.12.16, ansible-core 2.20.8 and Molecule 26.8.0. Both skips required the explicit
+installed-controller opt-in; they are not reported as executed passes.
+The reproducible command from the repository root was:
+
+```bash
+source .venv/ansible-current/bin/activate
+umask 022
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode timeout --signal=TERM --kill-after=15s 600s \
+  env -u IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10 \
+      -u IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44 \
+      -u IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45 make validate
+```
+
+Qualification assessed base commit
+`56ba796e33a647ad8676365ed5196257a628ffd6` plus the six-file pending helper
+change, whose pre-documentation-update diff SHA-256 was
+`d5612aecacf0abeef9151fca641250cd044fe1be590d033f4bcfa41e6843a418`.
+The corrected `scripts/isolated_runs/guest_control.py` SHA-256 was
+`eb01cf0131cf32298828021d29448ab368eedbee19de19fe6f684599bd6d7941`.
+The final qualification record confirmed source files unchanged. This
+documentation-only result update changes the assessed diff's documentation,
+not any of the four implementation/test files; the digest is not a claim
+about a subsequent clean commit or rewritten frozen execution profile.
+
+Fresh native `kvm-rocky9-hard-patroni-failure` campaigns **395**
+(`ansible-current`) and **396** (`ansible-next`, ansible-core 2.21.3) passed
+with the corrected helper, before the later PostgreSQL role identity changes.
+Campaign **406** repeated the hard-power scenario successfully against the
+final PostgreSQL role source on `ansible-current`. These runs exercised
+owned abrupt stop/start of the same domain UUID, failover, rejoin and SQL
+continuity, followed by authoritative ordinary cleanup.
+
+The final six-cell PostgreSQL consumer series completed **6/6 passed**:
+
+| Campaigns | Scenario | Approved lanes |
+|---|---|---|
+| 401, 402 | `kvm-rocky9-patroni-membership` | current, next |
+| 403, 404 | `kvm-rocky9-patroni-failover` | current, next |
+| 405 | `kvm-rocky9-etcd-tls-member` | current |
+| 406 | `kvm-rocky9-hard-patroni-failure` | current |
+
+All six recorded successful verification, zero-change host idempotence,
+confirmed persistence and cleanup state `cleaned`. Final qualification recorded
+admission unblocked with zero admission operations and the native series
+complete. These observations qualify the new eligible cache-owned power guard
+and these consumer scenarios, not a full OS/controller matrix, RHEL/Fedora
+source assets, other protocols or new recovery authority.
+
+A retained lease or reservation indicates unresolved lifecycle/cleanup state,
+not necessarily an active job. Determine that state through supported,
+ownership-aware procedures; absence of a worker alone does not prove VM or
+network absence. This helper adds no blanket force-release, retroactive seal,
+adoption or cancellation-barrier mechanism.
+
+### Focused checks
+
+With the existing approved `.venv/ansible-current` controller:
+
+```bash
+TMPDIR=/tmp/opencode .venv/ansible-current/bin/python -B -m unittest discover -s tests -p 'test_isolated_cache_power.py' -v
+```
+
+These are private synthetic fixtures and mocked RPCs, not native KVM evidence.
+The regression first forces the old strict pending-source path and observes a
+refusal from an unrelated missing historical source, then proves eligible
+cache-owned stop/start without resolving that source or changing its manifest
+bytes. Recorded path/inode collisions after a stale member still refuse.
+Selected chain drift, missing/contradictory publication, hardlinks, substituted
+overlays, generation/instance/binding drift, foreign explicit references and
+unsupported graphs refuse before the power RPC. Real cache fixtures exercise
+mutable images, fingerprint drift, wrong labels and non-standalone bases;
+verification delegates with label advancement disabled and no label repair.
+Legacy/import/copied protocols do not gain the cache-only policy. Existing
+legacy stale-chain, copied-image, cleanup and deletion tests remain unchanged.
+
+Finite refusal context is tested without disclosing synthetic private path or
+exception payloads. Timeout/postcheck and intent-sealing coverage remains in
+`test_isolated_guest_control.py`. No test in this change authorizes old-resource
+adoption, quarantine cleanup or historical source-profile hash refresh.
+The review/security, aggregate and fresh native results above are separate
+from these developer-focused synthetic checks. No old generation is
+reclassified as new eligible ownership.
+
 ## Portable operator settlement fixtures
 
 `tests/test_isolated_operator_tail.py` uses `tempfile.TemporaryDirectory()`:

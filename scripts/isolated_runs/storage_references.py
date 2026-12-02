@@ -150,22 +150,46 @@ def validated_chain(record: dict) -> list:
         record.get("version") != 1 or record.get("complete") is not True
         or record.get("provenance") != "qemu-img-before-start"
     ):
-        raise RunError("Incomplete or unrecognized managed image-chain evidence")
+        raise RunError("Incomplete or unrecognized managed image-chain evidence", reason="shape")
     chain = record.get("members")
     if not isinstance(chain, list) or not 1 <= len(chain) <= 64:
-        raise RunError("Invalid managed image-chain members")
+        raise RunError("Invalid managed image-chain members", reason="shape")
     seen = set()
-    for item in chain:
+    for index, item in enumerate(chain):
         if not isinstance(item, dict) or item.get("format") not in ("raw", "qcow2"):
-            raise RunError("Unsupported managed image-chain member")
+            raise RunError("Unsupported managed image-chain member", reason="format", member_index=index)
         if type(item.get("device")) is not int or type(item.get("inode")) is not int or item["inode"] <= 0:
-            raise RunError("Invalid managed image-chain inode identity")
-        path = local_path(item.get("path"))
-        if str(path) != item["path"] or member(path, item["format"]) != item:
-            raise RunError("Managed image-chain inode or canonical path changed")
+            raise RunError("Invalid managed image-chain inode identity", reason="shape", member_index=index)
+        try:
+            try:
+                path = local_path(item.get("path"))
+            except RunError as exc:
+                exc.reason, exc.member_index = "canonical_path", index
+                raise
+            if str(path) != item["path"]:
+                raise RunError(
+                    "Managed image-chain inode or canonical path changed",
+                    reason="canonical_path", member_index=index,
+                )
+            actual = member(path, item["format"])
+        except OSError as exc:
+            raise RunError(
+                "Managed image-chain inode or canonical path changed", reason="unavailable", member_index=index,
+            ) from exc
+        except RunError as exc:
+            exc.reason, exc.member_index = exc.reason or "unsupported", index
+            raise
+        if actual != item:
+            reason = (
+                "device" if actual["device"] != item["device"] else
+                "inode" if actual["inode"] != item["inode"] else "shape"
+            )
+            raise RunError(
+                "Managed image-chain inode or canonical path changed", reason=reason, member_index=index,
+            )
         identity = (item["device"], item["inode"])
         if identity in seen:
-            raise RunError("Cyclic or duplicate managed image-chain member")
+            raise RunError("Cyclic or duplicate managed image-chain member", reason="shape", member_index=index)
         seen.add(identity)
     # Raw cannot have a backing file. A qcow2 leaf is valid only because the
     # original qemu-img query proved termination AND live evidence must match.
@@ -458,10 +482,13 @@ def assert_pending_unused(store, context: dict, own_run_id: str, disk: dict) -> 
             continue
         if data["context"] != context:
             raise RunError("Outstanding KVM run context differs")
-        for guest in data["guests"]:
+        for guest_index, guest in enumerate(data["guests"]):
             source = guest.get("source_chain")
             if source:
-                reject_reference([Path(item["path"]) for item in validated_chain(source)], disk)
+                try:
+                    reject_reference([Path(item["path"]) for item in validated_chain(source)], disk)
+                except RunError as exc:
+                    raise exc.attribute_storage("pending_managed_source", "other", guest_index)
 
 
 class PendingDependencyRefusal(RunError):

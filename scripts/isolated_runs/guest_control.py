@@ -1,5 +1,6 @@
 """Sealed, generation-owned KVM power control without storage removal."""
 
+import contextlib
 import os
 from pathlib import Path
 import re
@@ -8,7 +9,7 @@ import sys
 import uuid
 import xml.etree.ElementTree as ET
 
-from . import admission, managed_owned
+from . import admission, base_cache, managed_owned
 from .backends import Backend, REPO
 from .discovery import VIRSH, command, libvirt_networks
 from .network_references import owned_bridge
@@ -21,6 +22,21 @@ from .storage_references import (
 
 PROTOCOL = "owned-kvm-v1"
 ACTIONS = ("guest-stop", "guest-start")
+
+
+@contextlib.contextmanager
+def storage_attribution(phase, owner_scope, guest_index):
+    """Keep refusal authority unchanged while identifying only a finite phase."""
+    try:
+        yield
+    except RunError as exc:
+        if exc.attribution is None:
+            exc.attribute_storage(phase, owner_scope, guest_index)
+        raise
+    except (OSError, ValueError, ET.ParseError) as exc:
+        raise RunError("Managed storage validation unavailable", reason="unavailable").attribute_storage(
+            phase, owner_scope, guest_index,
+        ) from exc
 
 
 def comparable_configuration(config: dict) -> dict:
@@ -288,8 +304,10 @@ def _execute(backend: Backend, operation: dict) -> dict:
     if len(guests) != 1 or guests[0]["id"] != operation["domain_uuid"]:
         raise RunError("Guest mutation target changed")
     guest = guests[0]
+    guest_index = data["guests"].index(guest)
     with lock(store.root / ".storage-graph.lock"):
-        before = inspect_domain(backend, guest)
+        with storage_attribution("selected_domain", "selected", guest_index):
+            before = inspect_domain(backend, guest)
         assert_exclusive(backend, guest)
         desired = "shut-off" if operation["action"] == "guest-stop" else "running"
         changed = before != desired
@@ -309,8 +327,9 @@ def _execute(backend: Backend, operation: dict) -> dict:
                 elif not platforms[0].get("_base_binding"):
                     raise RunError("Unsupported local-image guest-start source kind")
             command(VIRSH + ["destroy" if desired == "shut-off" else "start", guest["id"]], timeout=60)
-        if inspect_domain(backend, guest) != desired:
-            raise RunError("Guest power transition was not confirmed")
+        with storage_attribution("selected_domain", "selected", guest_index):
+            if inspect_domain(backend, guest) != desired:
+                raise RunError("Guest power transition was not confirmed")
     return {
         "action": operation["action"], "guest": operation["guest"],
         "operation": operation["id"], "changed": changed, "state": desired,
@@ -323,6 +342,8 @@ def assert_exclusive(backend: Backend, guest: dict) -> None:
     active = command(VIRSH + ["list", "--uuid"]).splitlines()
     persistent = command(VIRSH + ["list", "--all", "--persistent", "--uuid"]).splitlines()
     for disk in backend.disks(guest):
+        with storage_attribution("selected_domain", "selected", data["guests"].index(guest)):
+            cache_private = require_cache_private_power_target(backend, guest, disk)
         if data.get(managed_owned.KEY, {}).get("protocol") == managed_owned.COPY_PROTOCOL:
             # inspect_domain and the live transport scope already prove the
             # exact owned guest. Power control grants no unlink authority;
@@ -334,19 +355,105 @@ def assert_exclusive(backend: Backend, guest: dict) -> None:
             for claim in private_pending_claims(backend.store, data["context"], data["id"]):
                 if claim["path"] == disk["path"] or (claim["device"], claim["inode"]) == (disk["device"], disk["inode"]):
                     raise RunError("Copied import control has a pending private-disk dependency")
+        elif cache_private:
+            for claim in private_pending_claims(backend.store, data["context"], data["id"]):
+                if claim["path"] == disk["path"] or (
+                    claim["device"], claim["inode"]
+                ) == (disk["device"], disk["inode"]):
+                    raise RunError("Cache-owned control has a pending private-disk dependency")
         else:
             assert_pending_unused(backend.store, data["context"], data["id"], disk)
-        for identity in command(VIRSH + ["list", "--all", "--uuid"]).splitlines():
+        for guest_index, identity in enumerate(command(VIRSH + ["list", "--all", "--uuid"]).splitlines()):
             if identity == guest["id"]:
                 continue
-            live = ET.fromstring(command(VIRSH + ["dumpxml", identity])) if identity in active else None
-            defined = ET.fromstring(command(VIRSH + ["dumpxml", identity, "--inactive"])) if identity in persistent else None
-            if live is None and defined is None:
-                raise RunError("Foreign domain changed during guest storage discovery")
-            assert_owned_domain_unused(
-                live, defined, disk, backend.store, data["context"], data["id"],
-                guest["id"], backend.storage.root,
-            )
+            with storage_attribution("foreign_domain_graph", "other", guest_index):
+                live = ET.fromstring(command(VIRSH + ["dumpxml", identity])) if identity in active else None
+                defined = ET.fromstring(command(VIRSH + ["dumpxml", identity, "--inactive"])) if identity in persistent else None
+                if live is None and defined is None:
+                    raise RunError("Foreign domain changed during guest storage discovery")
+                assert_owned_domain_unused(
+                    live, defined, disk, backend.store, data["context"], data["id"],
+                    guest["id"], backend.storage.root,
+                )
+
+
+def require_cache_private_power_target(backend: Backend, guest: dict, disk: dict) -> bool:
+    """Prove original cache/private publication for power only, never deletion.
+
+    Legacy records stay on the strict resolver. Claimed but contradictory
+    evidence is fatal; neither this function nor its cache lookup repairs it.
+    Running overlays may have libvirt dynamic DAC ownership.
+    """
+    data = backend.data
+    if data.get(managed_owned.KEY, {}).get("protocol") != managed_owned.PROTOCOL:
+        return False
+    platforms = [p for p in data["config"]["platforms"] if p.get("name") == guest.get("logical")]
+    if len(platforms) != 1:
+        raise RunError("Cache-owned control requires a unique platform")
+    platform = platforms[0]
+    binding = platform.get("_base_binding")
+    managed = guest.get("managed_base")
+    if "_base_binding" not in platform and "managed_base" not in guest:
+        return False
+    if (
+        not isinstance(binding, dict) or not binding
+        or not isinstance(managed, dict) or managed.get("binding") != binding
+        or not isinstance(managed.get("path"), str) or not managed["path"]
+    ):
+        raise RunError("Cache-owned control base binding changed")
+    if ("image_path" in platform) == ("install_source" in platform):
+        raise RunError("Cache-owned control source kind changed")
+    if "image_path" in platform:
+        if managed["path"] != platform["image_path"]:
+            raise RunError("Cache-owned control base binding changed")
+    elif not isinstance(platform["install_source"], str) or not platform["install_source"]:
+        raise RunError("Cache-owned control install source changed")
+    if (
+        data.get("mode") != "supervised" or data.get("backend") != "kvm"
+        or data.get("status") != "running" or data.get("mutation_protocol") != "sealed-v1"
+        or data.get("admission_protocol") != admission.PROTOCOL
+        or data["context"].get("libvirt") != "qemu:///system"
+        or not any(op.get("action") == "create" and op.get("completion") == op.get("id")
+                   for op in data["operations"])
+        or any(op.get("action") == "destroy" for op in data["operations"])
+        or len([g for g in data["guests"] if g.get("logical") == guest.get("logical")]) != 1
+        or len([item for item in data["instances_ready"]
+                if item.get("instance") == guest.get("logical")]) != 1
+        or backend.disks(guest) != [disk] or disk.get("name") != "root"
+    ):
+        raise RunError("Cache-owned control requires an unchanged created generation")
+    managed_owned.validate(data[managed_owned.KEY], backend.storage)
+    private = eligible_private_disk(
+        backend.store, data["context"], data["id"], guest["id"], disk, backend.storage.root,
+    )
+    # ISO/auto platforms retain install_source in the manifest. cached_platform
+    # adds image_path only to a provisioning copy. Derive path authority from
+    # the verified cache binding, never from that absent field or a guest claim.
+    verified_base = base_cache.BaseCache(backend.storage).verify_bound_image(
+        binding, managed["path"], advance_label=False,
+    )
+    base_path = str(verified_base)
+    if managed["path"] != base_path:
+        raise RunError("Cache-owned control base binding changed")
+    if not private:
+        return False
+    for record in (guest.get("source_chain"), disk.get("image_chain")):
+        if (
+            type(record) is not dict or set(record) != {"version", "complete", "provenance", "members"}
+            or type(record["version"]) is not int or record["version"] != 1
+            or record["complete"] is not True or record["provenance"] != "qemu-img-before-start"
+        ):
+            raise RunError("Cache-owned control has unsupported selected chain evidence")
+    source = validated_chain(guest.get("source_chain"))
+    chain = validated_chain(disk.get("image_chain"))
+    if (
+        len(source) != 1 or source[0]["path"] != base_path or source[0]["format"] != "qcow2"
+        or chain != [{
+            "path": disk["path"], "device": disk["device"], "inode": disk["inode"], "format": "qcow2",
+        }] + source
+    ):
+        raise RunError("Cache-owned control requires the exact standalone base and root overlay")
+    return True
 
 
 def seal(store, run_id: str, operation: dict, outcome: dict) -> None:

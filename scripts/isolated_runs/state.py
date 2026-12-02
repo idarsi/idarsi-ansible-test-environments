@@ -15,6 +15,34 @@ import uuid
 class RunError(RuntimeError):
     """An operation could not be proved safe."""
 
+    def __init__(self, *args, reason=None, member_index=None):
+        super().__init__(*args)
+        if reason not in (None, "canonical_path", "device", "inode", "format", "shape", "unavailable", "unsupported"):
+            raise ValueError("Invalid storage refusal reason")
+        if member_index is not None and (type(member_index) is not int or not 0 <= member_index < 64):
+            raise ValueError("Invalid storage member index")
+        self.reason = reason
+        self.member_index = member_index
+        self.attribution = None
+
+    def attribute_storage(self, phase, owner_scope, guest_index):
+        """Attach only finite, non-identifying storage refusal context."""
+        if phase not in ("selected_domain", "pending_managed_source", "foreign_domain_graph"):
+            raise ValueError("Invalid storage refusal phase")
+        if owner_scope not in ("selected", "other") or type(guest_index) is not int or guest_index < 0:
+            raise ValueError("Invalid storage refusal owner")
+        self.attribution = {
+            "phase": phase, "owner_scope": owner_scope, "guest_index": min(guest_index, 65535),
+            "member_index": self.member_index, "reason": self.reason or "shape",
+        }
+        return self
+
+    def __str__(self):
+        message = super().__str__()
+        if self.attribution is not None:
+            message += " [" + ", ".join(f"{key}={value}" for key, value in self.attribution.items()) + "]"
+        return message
+
 
 class _NoStartupDiagnostics:
     """No-op sink when optional diagnostics cannot be imported."""
