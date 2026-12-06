@@ -68,6 +68,10 @@ def load_config(source):
 
 
 def main():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from isolated_runs.rhsm_provider import guard
+
+    guard(os.environ)
     parser = argparse.ArgumentParser()
     parser.add_argument("source")
     parser.add_argument("--supervised", action="store_true")
@@ -88,6 +92,9 @@ def main():
     data["_idarsi_effective_scenario"] = config.scenario.name
     data["_idarsi_effective_role"] = str(config.project_directory)
     environment = dict(config.env)
+    guard(environment)
+    for section in ("ansible", "provisioner"):
+        guard(data.get(section, {}).get("env", {}))
     for key in ("VIRTUAL_ENV", "IDARSI_TEST_ENVIRONMENT"):
         if key in os.environ:
             environment[key] = os.environ[key]

@@ -646,14 +646,17 @@ class Backend:
             if managed_owned.is_import(self.data, platform):
                 managed_owned.verify_import(self.data, platform, self.storage)
             try:
-                self.disk_command(record, [
-                    "virt-customize", "--format", "qcow2", "-a", str(path), "--hostname", guest["logical"],
-                    "--ssh-inject", platform["ssh_user"] + ":file:" + str(key) + ".pub",
-                    "--upload", str(network_file) + ":/etc/NetworkManager/system-connections/99-idarsi-test.nmconnection",
-                    "--chown", "0:0:/etc/NetworkManager/system-connections/99-idarsi-test.nmconnection",
-                    "--chmod", "0600:/etc/NetworkManager/system-connections/99-idarsi-test.nmconnection",
-                    "--selinux-relabel",
-                ], timeout=platform["install_timeout"])
+                from .rhsm import customization
+
+                with customization(self, guest, instance) as rhsm_arguments:
+                    self.disk_command(record, [
+                        "virt-customize", "--format", "qcow2", "-a", str(path), "--hostname", guest["logical"],
+                        "--ssh-inject", platform["ssh_user"] + ":file:" + str(key) + ".pub",
+                        "--upload", str(network_file) + ":/etc/NetworkManager/system-connections/99-idarsi-test.nmconnection",
+                        "--chown", "0:0:/etc/NetworkManager/system-connections/99-idarsi-test.nmconnection",
+                        "--chmod", "0600:/etc/NetworkManager/system-connections/99-idarsi-test.nmconnection",
+                        "--selinux-relabel",
+                    ] + rhsm_arguments, timeout=platform["install_timeout"])
             except BaseException:
                 if managed:
                     cache.verify_bound_image(managed["binding"], image, advance_label=False)
@@ -839,6 +842,9 @@ class Backend:
                 if self.owned_container(guest):
                     raise RunError("Container removal was not confirmed")
             return
+        from .rhsm import cleanup_guest
+
+        cleanup_guest(self, guest)
         self.remove_owned_domain(guest)
         for disk in self.disks(guest):
             with lock(self.store.root / ".storage-graph.lock"):

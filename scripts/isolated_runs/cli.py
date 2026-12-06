@@ -22,6 +22,9 @@ from .state import RunError, Store, atomic_json, lock
 
 def parse_configuration(role: Path, scenario: str, environment: dict, direct: bool = False) -> dict:
     """Validate the actual installed Molecule's merged, interpolated config."""
+    from .rhsm_provider import guard
+
+    guard(environment)
     source = role / "molecule" / scenario / "molecule.yml"
     with tempfile.TemporaryDirectory(prefix="idarsi-config-") as temporary:
         effective_environment = dict(environment)
@@ -48,6 +51,11 @@ def validate_configuration(data, source):
     """Shared postvalidation, independent of how installed Molecule was invoked."""
     if not isinstance(data, dict):
         raise RunError("Scenario config must be a mapping")
+    from .rhsm_provider import guard
+
+    guard(data.get("_idarsi_effective_env", {}))
+    for section in ("ansible", "provisioner"):
+        guard(data.get(section, {}).get("env", {}))
     if data.get("driver", {}).get("name") != "default":
         raise RunError("Managed runs require the default driver, never the legacy Podman driver")
     if data.get("driver", {}).get("options", {}).get("managed", True) is not True:
@@ -445,6 +453,10 @@ def run(args, store: Store) -> int:
             try:
                 if not diagnostic_barrier_failed:
                     cleanup_locked(store, run_id)
+                    cleaned = store.load(run_id)
+                    if "rhsm_cleanup" in cleaned:
+                        print("RHSM cleanup: " + json.dumps(cleaned["rhsm_cleanup"], sort_keys=True),
+                              file=sys.stderr, flush=True)
             except (RunError, OSError, ValueError, KeyError, TypeError) as exc:
                 print("Cleanup failed; lease retained: " + str(exc), file=sys.stderr)
                 result = result or 1
@@ -458,6 +470,9 @@ def run(args, store: Store) -> int:
 
 def managed_environment() -> dict:
     """Remove inherited CLI defaults, including min's truthy 'false' parallel flag."""
+    from .rhsm_provider import guard
+
+    guard(os.environ)
     if any(key == "IDARSI_RUN_ID" or key.startswith("IDARSI_HANDOFF") for key in os.environ):
         raise RunError("Cannot start a supervisor from an inherited supervised handoff")
     helper = os.environ.get("IDARSI_TEST_ENVIRONMENT")
@@ -591,9 +606,15 @@ def main(argv=None) -> int:
             print(json.dumps(store.load(args.run_id), indent=2))
         elif args.command == "list":
             for data in store.runs():
-                print(data["id"], data["backend"], data["status"], data["subnet"], data["scenario"])
+                fields = [data["id"], data["backend"], data["status"], data["subnet"], data["scenario"]]
+                if "rhsm_cleanup" in data:
+                    fields.append("rhsm=" + data["rhsm_cleanup"]["status"])
+                print(*fields)
         elif args.command == "cleanup":
             cleanup(store, args.run_id)
+            data = store.load(args.run_id)
+            if "rhsm_cleanup" in data:
+                print(json.dumps({"rhsm_cleanup": data["rhsm_cleanup"]}, sort_keys=True))
         elif args.command == "_lifecycle":
             lifecycle(store, args.action, args.run_id)
         elif args.command == "_diagnostics":

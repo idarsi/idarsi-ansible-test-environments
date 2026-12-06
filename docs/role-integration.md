@@ -1,5 +1,12 @@
 # Role integration
 
+For optional image-backed RHEL 9/10 registration, import
+`molecule/rhsm/prepare.yml` from the shared environment before role package
+preparation. See [RHSM bootstrap](rhsm-bootstrap.md) for normal Molecule
+environment bindings, the no-custom-variable hook, credential provider,
+capability declaration and independent pending-consumer cleanup contract.
+Direct Molecule execution does not require TUI.
+
 For new managed scenarios use the
 [dual-mode lifecycle contract](isolated-test-runs.md) and
 `examples/molecule-managed-{podman,kvm}`. Copy `provisioner.env`, the

@@ -13,6 +13,7 @@ import uuid
 from .backends import Backend, REPO, base_image_mode, validate_platforms
 from . import admission, managed_owned
 from . import guest_control
+from . import rhsm, rhsm_provider
 from .cli import lifecycle, parse_configuration
 from .discovery import discover, podman_context
 from .processes import members, spawn, stop_workers
@@ -41,7 +42,7 @@ def require_completed(data: dict, quiescent: bool = True) -> None:
             raise RunError("Unsupported managed-owned mutation outcome")
         if (
             operation.get("completion") != operation["id"]
-            or operation.get("action") not in ("create", "destroy") + guest_control.ACTIONS
+            or operation.get("action") not in ("create", "destroy", rhsm.ACTION) + guest_control.ACTIONS
             or operation.get("worker") not in data["workers"]
         ):
             raise RunError(
@@ -59,6 +60,8 @@ def require_completed(data: dict, quiescent: bool = True) -> None:
             validate_failed_seal(data, operation)
         if operation["action"] in guest_control.ACTIONS:
             guest_control.validate_operation(operation, data)
+        if operation["action"] == rhsm.ACTION:
+            rhsm.validate_operation(operation, data)
     if quiescent and any(members(worker) for worker in data["workers"]):
         raise RunError("Mutation worker session is not empty")
 
@@ -136,6 +139,8 @@ def resolved(args: argparse.Namespace, store: Store, *, existing_config=None, _e
         result.update(
             guest_control_protocol=guest_control.PROTOCOL,
             guest_control_actions=list(guest_control.ACTIONS),
+            rhsm_bootstrap=dict(rhsm.CAPABILITY),
+            rhsm_credential_preflight=rhsm_provider.PREFLIGHT_PROTOCOL,
         )
     markers = any(
         key == "IDARSI_RUN_ID" or key.startswith("IDARSI_HANDOFF")
@@ -254,7 +259,7 @@ def recover_unpublished(store: Store, run_id: str) -> None:
 
 def worker(store: Store, run_id: str, operation_id: str, action: str) -> None:
     """Only the durable gated session may mutate a direct generation."""
-    if action not in ("create", "destroy") + guest_control.ACTIONS:
+    if action not in ("create", "destroy", rhsm.ACTION) + guest_control.ACTIONS:
         raise RunError("Unsupported mutation worker action")
     with lock(store.directory(run_id) / ".resources.lock"):
         data = store.load(run_id)
@@ -273,6 +278,13 @@ def worker(store: Store, run_id: str, operation_id: str, action: str) -> None:
         if "admission_protocol" in data:
             admission.cleanup_boundary(store, run_id, operation)
         result = data.get("direct_context")
+        if action == rhsm.ACTION:
+            if data.get("mode") != "direct" or result is None:
+                raise RunError("RHSM worker requires a direct generation")
+            history = dict(data, operations=data["operations"][:-1])
+            guest_control.target(history, result, data["config"], operation["guest"])
+            rhsm.execute(store, data, operation)
+            return
         if action in guest_control.ACTIONS:
             if data.get("mode") != "direct" or result is None:
                 raise RunError("Guest worker requires a direct generation")
@@ -317,10 +329,15 @@ def direct(args: argparse.Namespace, store: Store, result: dict, config: dict) -
             if data["status"] != "cleaned":
                 result["generation"] = data["id"]
             else:
+                if args.action in ("inspect", "destroy") and "rhsm_cleanup" in data:
+                    result["rhsm_cleanup"] = data["rhsm_cleanup"]
+                    result["rhsm_generation"] = data["id"]
                 data = None
         if args.action in ("resolve", "capabilities", "inspect"):
             if data is not None and args.action == "inspect":
                 result["manifest"] = data
+                if "rhsm_cleanup" in data:
+                    result["rhsm_cleanup"] = data["rhsm_cleanup"]
             return result
         if data is None:
             if args.action == "destroy":
@@ -383,6 +400,9 @@ def direct(args: argparse.Namespace, store: Store, result: dict, config: dict) -
                         data["status"] = "cleaned"
                         store.save(data)
                     result["generation"] = None
+                    if "rhsm_cleanup" in data:
+                        result["rhsm_cleanup"] = data["rhsm_cleanup"]
+                        result["rhsm_generation"] = data["id"]
                 else:
                     if not data.get("instances_ready"):
                         raise RunError("Completed create has no instance mapping")
@@ -391,13 +411,15 @@ def direct(args: argparse.Namespace, store: Store, result: dict, config: dict) -
 
 def main(argv=None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] == "rhsm-preflight":
+        return rhsm_provider.preflight_main(arguments[1:])
     if arguments and arguments[0] == "validate-guest":
         from .guest_validation import main as validate_guest
 
         return validate_guest(arguments[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=(
-        "resolve", "init", "create", "destroy", "inspect", "capabilities", "_worker",
+        "resolve", "init", "create", "destroy", "inspect", "capabilities", "_worker", rhsm.ACTION,
         "recover-network-tail",
         "_network-tail-worker",
         *guest_control.ACTIONS,
@@ -417,6 +439,10 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     os.umask(0o077)
     try:
+        enabled = rhsm_provider.guard(os.environ)
+        if args.action == rhsm.ACTION and not enabled:
+            print(json.dumps({"protocol": rhsm.PROTOCOL, "status": "disabled"}))
+            return 0
         if args.action == "_network-tail-worker":
             if (
                 len(args.worker_args) != 4 or args.backend or args.scenario or args.guest
@@ -458,25 +484,29 @@ def main(argv=None) -> int:
             or args.profile is not None or args.apply or args.plan is not None or args.accept_profile is not None
         ):
             raise RunError("Recovery diagnostic options are only valid for recover-network-tail")
-        store = Store()
+        store = Store.open_existing() if args.action == rhsm.ACTION else Store()
         if args.action == "_worker":
             worker(store, *args.worker_args)
             return 0
         if not args.backend or not args.scenario or args.worker_args:
             raise RunError("--backend and --scenario are required")
-        if args.action in guest_control.ACTIONS:
+        if args.action in guest_control.ACTIONS + (rhsm.ACTION,):
             if args.backend != "kvm" or not args.guest:
                 raise RunError("Guest control requires --backend kvm and --guest LOGICAL")
         elif args.guest is not None:
-            raise RunError("--guest is only valid for guest control")
+            raise RunError("--guest is only valid for owned guest actions")
         result, config = resolved(args, store)
-        if args.action in guest_control.ACTIONS:
+        if args.action == rhsm.ACTION:
+            result = rhsm.control(args, store, result, config)
+        elif args.action in guest_control.ACTIONS:
             result = guest_control.control(args, store, result, config)
         elif result["mode"] == "supervised":
             if args.action in ("create", "destroy"):
                 lifecycle(store, args.action, result["generation"])
             elif args.action == "inspect":
                 result["manifest"] = store.load(result["generation"])
+                if "rhsm_cleanup" in result["manifest"]:
+                    result["rhsm_cleanup"] = result["manifest"]["rhsm_cleanup"]
         else:
             result = direct(args, store, result, config)
         print(json.dumps(result, sort_keys=True))

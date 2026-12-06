@@ -1,5 +1,57 @@
 # Testing
 
+## Opt-in RHSM bootstrap (unit/static qualification only)
+
+The new [RHSM contract](docs/rhsm-bootstrap.md) is not native runtime
+qualification. `tests/test_isolated_rhsm.py` uses private dummy canaries and
+mocked native/SSH/RHSM/network boundaries. It covers finite environment guards,
+private FD-based provider validation, duplicate keys, permissions/links,
+redaction, pinned guest bindings, D-Bus options/stop for EL9 versus EL10,
+content scope, foreign identities, uncertain acknowledgement reconciliation,
+sealed failure and authoritative cleanup/pending retention.
+Run only the focused unit module in an existing approved environment:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode \
+  python -m unittest discover -s tests -p 'test_isolated_rhsm*.py' -v
+```
+
+The focused set also includes actual private-filesystem temp-placement tests
+(`test_isolated_rhsm_temp.py`) and cheap in-process assembly tests
+(`test_isolated_rhsm_integration.py`). The latter exercise real
+`context.main`/resolution, direct spawn gate and worker dispatch, supervised
+admission/session policy, registration intent/ledger writes and authoritative
+guest/network cleanup. Only the installed configuration bridge, native
+process/session observations, SSH responses and libvirt/kernel commands are
+simulated; private Store/Storage files, locks, pipe I/O and cleanup are real.
+They prove no new RHSM allocation, alias rejection before parser/persistence,
+sealed failure/Stop behavior, exact consumer cleanup after disable, and
+pending metadata surviving both direct and supervised guest deletion.
+Private-filesystem provider cases also prove canonical excluded paths and their
+Linux `//...` / `..` aliases refuse before any file open, while a valid provider
+outside the exclusion still works. Host-private-key placement applies the same
+alias refusal before key generation.
+`test_isolated_rhsm_preflight.py` tests the standalone, fixed-response metadata
+probe with actual private files/directories and traps forbidding credential
+contents, writes, Store initialization/allocation, resolver/config bridge,
+subprocesses and sockets. It covers passwd-home versus `$HOME`, non-Git helper
+containment, canonical exclusion aliases, prospective missing suffixes,
+inaccessible/loop/dangling cases, unsafe existing metadata, FIFOs/symlinks,
+real/effective UID mismatch, and malformed-argument/error redaction. OS NSS is
+mocked; these tests do not claim that a deployment's configured NSS is offline.
+They do **not** qualify actual OS ancestry, SSH cryptographic host verification,
+libvirt/image operations, remote D-Bus/CDN behavior, guest logs or signal
+termination. Reuse unchanged previously passing admission/lifecycle closures;
+do not rerun the full suite merely for this scoped correction.
+
+Separately authorized tester runtime must cover image-backed genuine RHEL 9/10,
+actual pinned SSH host-key mismatch rejection, prerequisite failures,
+registration/idempotence, package visibility, cooperative Stop and direct
+destroy, lost acknowledgement/unreachable cleanup, and private canary absence
+across process arguments/environments, configuration, manifests, diagnostics
+and logs. No real credentials, registration, VM creation or resource-heavy
+tests are authorized by unit/static implementation review.
+
 ## Cache-owned private-overlay power checks
 
 ### Native campaign 394 regression and correction boundary

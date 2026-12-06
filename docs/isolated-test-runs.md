@@ -1,5 +1,11 @@
 # Shared direct and supervised test runs (experimental)
 
+The optional [RHSM bootstrap contract](rhsm-bootstrap.md) adds a separate
+`rhsm-prepare` mutation to existing admitted owned generations, never a new
+allocation or power-control action. `rhsm_cleanup` is an optional summary
+independent of VM `cleaned`: externally pending consumers remain in protected
+generation history after VM/network removal. Legacy field absence is unchanged.
+
 ## Consolidated implementation contract
 
 Older config-bridge and native-guest branch histories are retained without

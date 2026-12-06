@@ -163,20 +163,23 @@ def existing_lock(path: Path):
 class Store:
     """One allocator per real Unix user, independent of clone and XDG overrides."""
 
+    @staticmethod
+    def default_root() -> Path:
+        """Return the passwd-authoritative root without initialization or I/O writes."""
+        import pwd
+
+        return Path(pwd.getpwuid(os.getuid()).pw_dir) / ".idarsi-test-runs"
+
     def __init__(self, root: Path = None):
         if root is None:
-            import pwd
-
-            root = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".idarsi-test-runs"
+            root = self.default_root()
         self.root = private_directory(root)
 
     @classmethod
     def open_existing(cls, root: Path = None):
         """Open recovery state without mkdir, directory fsync or initialization."""
         if root is None:
-            import pwd
-
-            root = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".idarsi-test-runs"
+            root = cls.default_root()
         info = root.lstat()
         if (
             not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
