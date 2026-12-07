@@ -14,7 +14,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import admission, guest_control, managed_owned, rhsm_provider
+from . import admission, guest_control, managed_owned, rhsm_guest, rhsm_provider
 from .backends import REPO, Backend, kvm_instance
 from .processes import spawn, stop_workers
 from .state import RunError, atomic_json, lock
@@ -27,7 +27,7 @@ CAPABILITY = {
     "transport": "pinned-ssh-private-dbus-v1",
     "cleanup": "owned-consumer-v1",
 }
-REASONS = frozenset(
+REASONS = rhsm_guest.COMMAND_REASONS | frozenset(
     {
         "registration-uncertain",
         "transport-failed",

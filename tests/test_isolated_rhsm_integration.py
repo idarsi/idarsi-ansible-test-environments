@@ -577,6 +577,64 @@ class AssembledLifecycleTests(unittest.TestCase):
             self.events.index("unregister"), self.events.index("domain-deleted")
         )
 
+    def diagnostic_failure_then_cleanup(self, *, supervised):
+        if supervised:
+            self.supervised()
+        reason = "guest-command-dnf-list-acl-timeout"
+        original = self.respond
+
+        def respond(request):
+            if request["action"] == "content":
+                # Extra untrusted guest data must never reach manifest or CLI.
+                return {"status": "error", "reason": reason, "stderr": CANARY}
+            return original(request)
+
+        with patch.object(self, "respond", side_effect=respond):
+            code, output, errors = self.invoke()
+        self.assertEqual(code, 1)
+        self.assertEqual(output, "")
+        self.assertEqual(errors, "scenario-context: RHSM " + reason + "\n")
+        saved = self.store.load(self.run_id)
+        context.require_completed(saved)
+        self.assertEqual(saved["operations"][-1]["result"]["reason"], reason)
+        self.assertEqual(saved["rhsm_consumers"][0]["registration"], "registered")
+        self.assertEqual(saved["rhsm_consumers"][0]["cleanup"], "required")
+        self.assertNotIn(CANARY, json.dumps(saved))
+        if supervised:
+            self.cleanup_supervised()
+        else:
+            os.environ[rhsm_provider.ENABLED] = "0"
+            self.assertEqual(self.invoke("destroy")[0], 0)
+        saved = self.assert_cleaned("complete")
+        # Successful unregister does not erase the sealed preparation diagnosis.
+        self.assertEqual(saved["operations"][-2]["result"]["reason"], reason)
+        self.assertLess(self.events.index("unregister"), self.events.index("poweroff"))
+
+    def test_direct_command_diagnosis_survives_manifest_cli_and_cleanup(self):
+        self.diagnostic_failure_then_cleanup(supervised=False)
+
+    def test_supervised_command_diagnosis_survives_manifest_cli_and_cleanup(self):
+        self.diagnostic_failure_then_cleanup(supervised=True)
+
+    def test_unregister_command_diagnosis_remains_pending_after_vm_deletion(self):
+        self.assertEqual(self.invoke()[0], 0)
+        original = self.respond
+        reason = "guest-command-unregister-nonzero"
+
+        def respond(request):
+            if request["action"] == "unregister":
+                return {"status": "error", "reason": reason}
+            return original(request)
+
+        with patch.object(self, "respond", side_effect=respond):
+            self.assertEqual(self.invoke("destroy")[0], 0)
+        saved = self.assert_cleaned("pending")
+        self.assertEqual(saved["rhsm_consumers"][0]["reason"], reason)
+        self.assertEqual(
+            saved["rhsm_cleanup"]["pending_consumers"][0]["reason"], reason
+        )
+        self.assertEqual(self.server_identity, self.consumer)
+
     def test_failed_registration_is_sealed_and_uncertain_consumer_cleaned(self):
         self.supervised()
         self.registration_lost_ack = True

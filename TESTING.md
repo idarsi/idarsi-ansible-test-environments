@@ -27,6 +27,13 @@ simulated; private Store/Storage files, locks, pipe I/O and cleanup are real.
 They prove no new RHSM allocation, alias rejection before parser/persistence,
 sealed failure/Stop behavior, exact consumer cleanup after disable, and
 pending metadata surviving both direct and supervised guest deletion.
+Synthetic command diagnostics cover every allowlisted command/failure pair,
+both timeout paths, subprocess reaping, unchanged successful output, and private
+exception/output/URL sentinels. Pipe-based controller tests retain each new code
+and legacy `guest-command`, while rejecting credential-bearing invented reasons.
+Direct and supervised assembly tests verify manifest-to-CLI propagation,
+cleanup after content failure, and pending unregister diagnostics after VM
+deletion. These tests do not identify the cause of earlier native failures.
 Private-filesystem provider cases also prove canonical excluded paths and their
 Linux `//...` / `..` aliases refuse before any file open, while a valid provider
 outside the exclusion still works. Host-private-key placement applies the same

@@ -537,6 +537,15 @@ class OwnedTests(unittest.TestCase):
                 0,
                 "guest-operation-failed",
             ),
+            (
+                b'{"status":"error","reason":"guest-command-DUMMY-KEY-CANARY-timeout"}',
+                0,
+                "guest-operation-failed",
+            ),
+            (b'{"status":"error","reason":"guest-command"}', 0, "guest-command"),
+        ) + tuple(
+            (json.dumps({"status": "error", "reason": reason}).encode(), 0, reason)
+            for reason in sorted(rhsm_guest.COMMAND_REASONS)
         ):
             with self.subTest(code=code, expected=expected):
                 read_input, write_input = os.pipe()
@@ -618,6 +627,113 @@ class GuestAdapterTests(unittest.TestCase):
         root = patch.object(rhsm_guest.os, "geteuid", return_value=0)
         root.start()
         self.addCleanup(root.stop)
+
+    def test_command_failures_are_finite_redacted_and_reaped(self):
+        secret = "DUMMY-KEY-CANARY https://example.invalid/?token=DUMMY-TOKEN"
+        for command in sorted(rhsm_guest.COMMANDS):
+            for failure in sorted(rhsm_guest.COMMAND_FAILURES | {"wait-timeout"}):
+                with self.subTest(command=command, failure=failure):
+                    child = Mock()
+                    child.stdout.fileno.return_value = 123
+                    child.poll.return_value = None
+                    child.wait.side_effect = (
+                        [rhsm_guest.subprocess.TimeoutExpired([secret], 40, secret), 0]
+                        if failure == "wait-timeout"
+                        else [23 if failure == "nonzero" else 0, 0]
+                    )
+                    selector = Mock()
+                    selector.get_map.side_effect = [True, False]
+                    event = types.SimpleNamespace(fileobj=child.stdout)
+                    selector.select.return_value = [(event, 1)] * (
+                        9 if failure == "output-limit" else 1
+                    )
+                    source = types.SimpleNamespace(buffer=io.BytesIO(b"{}"))
+                    expected = (
+                        "guest-command-"
+                        + command
+                        + "-"
+                        + ("timeout" if failure == "wait-timeout" else failure)
+                    )
+                    with (
+                        patch.object(rhsm_guest.sys, "stdin", source),
+                        patch.object(
+                            rhsm_guest,
+                            "execute",
+                            side_effect=lambda request, command=command: rhsm_guest.run(
+                                [secret], command=command
+                            ),
+                        ),
+                        patch.object(
+                            rhsm_guest.subprocess,
+                            "Popen",
+                            side_effect=OSError(secret) if failure == "spawn" else None,
+                            return_value=child,
+                        ) as spawn,
+                        patch.object(
+                            rhsm_guest.selectors, "DefaultSelector"
+                        ) as selector_factory,
+                        patch.object(rhsm_guest.os, "set_blocking"),
+                        patch.object(
+                            rhsm_guest.os,
+                            "read",
+                            return_value=(
+                                (secret.encode() * 8192)[:8192]
+                                if failure == "output-limit"
+                                else b""
+                            ),
+                        ),
+                        patch.object(
+                            rhsm_guest.time,
+                            "monotonic",
+                            side_effect=[0, 41] if failure == "timeout" else [0, 0, 0],
+                        ),
+                        contextlib.redirect_stdout(io.StringIO()) as output,
+                        contextlib.redirect_stderr(io.StringIO()) as errors,
+                    ):
+                        selector_factory.return_value.__enter__.return_value = selector
+                        self.assertEqual(rhsm_guest.main(), 0)
+                    self.assertEqual(
+                        json.loads(output.getvalue()),
+                        {"status": "error", "reason": expected},
+                    )
+                    self.assertEqual(errors.getvalue(), "")
+                    self.assertNotIn(secret, output.getvalue())
+                    self.assertIs(
+                        spawn.call_args.kwargs["stderr"], rhsm_guest.subprocess.DEVNULL
+                    )
+                    if failure != "spawn":
+                        child.kill.assert_called_once()
+                        child.stdout.close.assert_called_once()
+                        self.assertGreaterEqual(child.wait.call_count, 1)
+
+    def test_command_label_is_not_derived_from_argv_and_success_is_unchanged(self):
+        with (
+            patch.object(rhsm_guest.subprocess, "Popen") as spawn,
+            self.assertRaisesRegex(rhsm_guest.Refused, "^guest-command$"),
+        ):
+            rhsm_guest.run(["dummy"], command=DUMMY["activation_key"])
+        spawn.assert_not_called()
+        child = Mock()
+        child.stdout.fileno.return_value = 123
+        child.wait.return_value = 0
+        child.poll.return_value = 0
+        selector = Mock()
+        selector.get_map.side_effect = [True, True, False]
+        selector.select.return_value = [
+            (types.SimpleNamespace(fileobj=child.stdout), 1)
+        ]
+        with (
+            patch.object(rhsm_guest.subprocess, "Popen", return_value=child),
+            patch.object(rhsm_guest.selectors, "DefaultSelector") as factory,
+            patch.object(rhsm_guest.os, "set_blocking"),
+            patch.object(rhsm_guest.os, "read", side_effect=[b"dummy output", b""]),
+        ):
+            factory.return_value.__enter__.return_value = selector
+            self.assertEqual(
+                rhsm_guest.run(["dummy"], command="identity"), "dummy output"
+            )
+        child.kill.assert_not_called()
+        child.stdout.close.assert_called_once()
 
     def test_non_rhel_never_imports_dbus_or_runs_subscription_manager(self):
         with (
@@ -766,7 +882,7 @@ class GuestAdapterTests(unittest.TestCase):
         consumer = str(uuid.uuid4())
         for major in ("9", "10"):
 
-            def listing(argv, major=major):
+            def listing(argv, *, command, major=major):
                 return (
                     argv[-1] + ".x86_64 1.0 rhel-" + major + "-for-x86_64-baseos-rpms\n"
                 )
@@ -808,6 +924,10 @@ class GuestAdapterTests(unittest.TestCase):
                 ],
             )
             self.assertEqual(run.call_args_list[2].args[0][-1], "acl")
+            self.assertEqual(
+                [call.kwargs["command"] for call in run.call_args_list],
+                ["repos-enable", "dnf-list-openssl", "dnf-list-acl"],
+            )
 
     def test_outer_boundary_redacts_arbitrary_upstream_exception(self):
         source = types.SimpleNamespace(buffer=io.BytesIO(b"{}"))

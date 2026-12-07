@@ -348,7 +348,7 @@ class CredentialPreflightTests(unittest.TestCase):
             self.assertEqual(Store.open_existing().root, expected)
             default.assert_called_once_with()
 
-    def test_bootstrap_object_and_reason_vocabulary_are_unchanged(self):
+    def test_bootstrap_object_unchanged_and_reason_vocabulary_extended(self):
         self.assertEqual(
             rhsm.CAPABILITY,
             {
@@ -358,7 +358,60 @@ class CredentialPreflightTests(unittest.TestCase):
                 "cleanup": "owned-consumer-v1",
             },
         )
-        self.assertEqual(len(rhsm.REASONS), 19)
+        legacy_reasons = {
+            "registration-uncertain",
+            "transport-failed",
+            "invalid-response",
+            "identity-absent",
+            "foreign-consumer",
+            "guest-command",
+            "unsupported-platform",
+            "missing-prerequisites",
+            "private-dbus-unavailable",
+            "root-required",
+            "invalid-request",
+            "unregister-uncertain",
+            "guest-operation-failed",
+            "registration-intent",
+            "provider-refused",
+            "ownership-refused",
+            "stopped",
+            "pinned-transport-required",
+            "content-unavailable",
+        }
+        command_reasons = {
+            "guest-command-release-rpm-timeout",
+            "guest-command-release-rpm-nonzero",
+            "guest-command-release-rpm-output-limit",
+            "guest-command-release-rpm-spawn",
+            "guest-command-prerequisites-rpm-timeout",
+            "guest-command-prerequisites-rpm-nonzero",
+            "guest-command-prerequisites-rpm-output-limit",
+            "guest-command-prerequisites-rpm-spawn",
+            "guest-command-identity-timeout",
+            "guest-command-identity-nonzero",
+            "guest-command-identity-output-limit",
+            "guest-command-identity-spawn",
+            "guest-command-unregister-timeout",
+            "guest-command-unregister-nonzero",
+            "guest-command-unregister-output-limit",
+            "guest-command-unregister-spawn",
+            "guest-command-repos-enable-timeout",
+            "guest-command-repos-enable-nonzero",
+            "guest-command-repos-enable-output-limit",
+            "guest-command-repos-enable-spawn",
+            "guest-command-dnf-list-openssl-timeout",
+            "guest-command-dnf-list-openssl-nonzero",
+            "guest-command-dnf-list-openssl-output-limit",
+            "guest-command-dnf-list-openssl-spawn",
+            "guest-command-dnf-list-acl-timeout",
+            "guest-command-dnf-list-acl-nonzero",
+            "guest-command-dnf-list-acl-output-limit",
+            "guest-command-dnf-list-acl-spawn",
+        }
+        self.assertEqual(len(legacy_reasons), 19)
+        self.assertEqual(len(command_reasons), 28)
+        self.assertEqual(rhsm.REASONS, legacy_reasons | command_reasons)
 
 
 if __name__ == "__main__":

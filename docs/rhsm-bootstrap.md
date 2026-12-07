@@ -88,7 +88,9 @@ resolution or the Molecule bridge. It emits one exact-key JSON line of at most
 `allowed` exits 0; `refused` and `unavailable` exit 1. No path, environment,
 exception or stderr detail is emitted. KVM capabilities advertise the sibling
 `rhsm_credential_preflight: "rhsm-credential-preflight:v1"`; the existing
-`rhsm_bootstrap` object, protocol and reason vocabulary are unchanged.
+`rhsm_bootstrap` object, protocol and JSON shapes are unchanged. The reason
+vocabulary preserves all 19 legacy codes and adds 28 finite command/failure
+codes described under [bounded command diagnostics](#bounded-command-diagnostics).
 
 The probe checks the actual shared-helper source root and
 `Store.default_root()`, derived from the current real UID's passwd home plus
@@ -213,6 +215,41 @@ s390x. The content check requires actual package visibility for `openssl` and
 subscription status as failure.
 Native output, D-Bus replies and exceptions are never forwarded; errors are
 finite safe codes.
+
+### Bounded command diagnostics
+
+The existing `reason` field additionally accepts
+`guest-command-COMMAND-FAILURE`, with these exact allowlisted components:
+
+* `COMMAND`: `release-rpm`, `prerequisites-rpm`, `identity`, `unregister`,
+  `repos-enable`, `dnf-list-openssl`, or `dnf-list-acl`.
+* `FAILURE`: `timeout` (including waiting after stdout closes), `nonzero`,
+  `output-limit`, or `spawn` (the native process could not be started).
+
+Labels identify fixed adapter call sites, not values extracted from argv,
+credentials, package output, exception messages or server responses. No raw exit
+code, stdout, stderr, URL or native exception detail is exposed. For example,
+`scenario-context: RHSM guest-command-dnf-list-acl-timeout` identifies a failed
+package-list command, but does not prove a CDN, entitlement or network cause.
+The existing 40-second per-command deadline and 64-KiB stdout limit are unchanged;
+there are no retries or registration behavior changes.
+
+The controller accepts only this finite vocabulary plus the existing reasons.
+It retains preparation failures in the sealed operation result in the private
+generation manifest and emits the same bounded reason through the CLI. Successful
+later consumer cleanup does not erase that operation result. An unregister
+failure instead retains the reason in the pending consumer ledger and
+`rhsm_cleanup` summary; it never becomes evidence of successful unregistration.
+Uncertain registration still uses the existing conservative cleanup ledger state,
+independently of the more specific sealed operation reason.
+
+This is an additive reason-vocabulary extension, not a JSON/schema or capability
+change: `rhsm-bootstrap:v1`, field shapes, and all legacy reason codes (including
+`guest-command`) remain supported. Unknown guest reasons still become
+`guest-operation-failed`; failures outside the classified subprocess paths retain
+their existing finite reasons. Consumers using a closed reason enum must accept
+the additional codes before relying on these diagnostics. No previous runtime
+failure is retrospectively attributed to a particular command.
 
 ## Ownership and cleanup
 

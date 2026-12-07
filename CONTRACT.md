@@ -7,7 +7,9 @@ This private working-tree contract is not runtime qualification.
   "transport":"pinned-ssh-private-dbus-v1","cleanup":"owned-consumer-v1"}`.
   KVM also advertises sibling
   `result.rhsm_credential_preflight = "rhsm-credential-preflight:v1"`; the
-  existing bootstrap object and its 19 finite reason codes are unchanged.
+  existing bootstrap object, protocol and JSON shapes are unchanged. The reason
+  vocabulary preserves all 19 legacy codes and adds 28 finite command/failure
+  codes documented in [bounded command diagnostics](docs/rhsm-bootstrap.md#bounded-command-diagnostics).
 * Standalone metadata probe, before selection or provider creation:
   `scenario-context rhsm-preflight --credential-file ABSOLUTE_PATH`.
   It accepts no role/scenario/guest/backend/root/enablement arguments. Before

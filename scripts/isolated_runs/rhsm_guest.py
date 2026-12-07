@@ -17,6 +17,23 @@ import uuid
 from pathlib import Path
 
 LIMIT = 16384
+COMMANDS = frozenset(
+    {
+        "release-rpm",
+        "prerequisites-rpm",
+        "identity",
+        "unregister",
+        "repos-enable",
+        "dnf-list-openssl",
+        "dnf-list-acl",
+    }
+)
+COMMAND_FAILURES = frozenset({"timeout", "nonzero", "output-limit", "spawn"})
+COMMAND_REASONS = frozenset(
+    "guest-command-" + command + "-" + failure
+    for command in COMMANDS
+    for failure in COMMAND_FAILURES
+)
 
 
 class Refused(Exception):
@@ -32,15 +49,22 @@ def unique_object(pairs):
     return value
 
 
-def run(argv):
+def run(argv, *, command):
     # Native tools may print server details; do not inherit adapter descriptors.
-    child = subprocess.Popen(
-        argv,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
-    )
+    # Labels come only from static call sites, never argv, output or credentials.
+    if command not in COMMANDS:
+        raise Refused("guest-command")
+    prefix = "guest-command-" + command + "-"
+    try:
+        child = subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
+        )
+    except OSError:
+        raise Refused(prefix + "spawn") from None
     output = bytearray()
     try:
         with selectors.DefaultSelector() as selector:
@@ -50,17 +74,19 @@ def run(argv):
             while selector.get_map():
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise Refused("guest-command")
+                    raise Refused(prefix + "timeout")
                 for event, _ in selector.select(min(remaining, 1)):
                     block = os.read(event.fileobj.fileno(), 8192)
                     if not block:
                         selector.unregister(event.fileobj)
                     output.extend(block)
                     if len(output) > 65536:
-                        raise Refused("guest-command")
+                        raise Refused(prefix + "output-limit")
             if child.wait(timeout=max(0.1, deadline - time.monotonic())):
-                raise Refused("guest-command")
+                raise Refused(prefix + "nonzero")
         return output.decode("utf-8")
+    except subprocess.TimeoutExpired:
+        raise Refused(prefix + "timeout") from None
     finally:
         if child.poll() is None:
             child.kill()
@@ -86,7 +112,8 @@ def release():
     ):
         raise Refused("unsupported-platform")
     installed = run(
-        ["rpm", "-q", "--qf", "%{NAME} %{VERSION}", "redhat-release"]
+        ["rpm", "-q", "--qf", "%{NAME} %{VERSION}", "redhat-release"],
+        command="release-rpm",
     ).split()
     if (
         len(installed) != 2
@@ -104,7 +131,7 @@ def identity(expected_name, expected_id):
         if Path("/etc/pki/consumer/key.pem").exists():
             raise Refused("foreign-consumer")
         return None
-    text = run(["subscription-manager", "identity"])
+    text = run(["subscription-manager", "identity"], command="identity")
     ids = re.findall(r"^system identity:\s*([a-fA-F0-9-]+)\s*$", text, re.MULTILINE)
     names = re.findall(r"^name:\s*(.*?)\s*$", text, re.MULTILINE)
     if len(ids) != 1 or names != [expected_name]:
@@ -127,7 +154,10 @@ def prerequisites():
         fallback=False,
     ):
         raise Refused("missing-prerequisites")
-    run(["rpm", "-q", "subscription-manager", "python3-dbus", "ca-certificates"])
+    run(
+        ["rpm", "-q", "subscription-manager", "python3-dbus", "ca-certificates"],
+        command="prerequisites-rpm",
+    )
     bus = dbus.SystemBus()
     server = dbus.Interface(
         bus.get_object("com.redhat.RHSM1", "/com/redhat/RHSM1/RegisterServer"),
@@ -216,7 +246,7 @@ def execute(request):
         # the server never created a consumer. Keep that case pending.
         if current is None:
             raise Refused("identity-absent")
-        run(["subscription-manager", "unregister"])
+        run(["subscription-manager", "unregister"], command="unregister")
         if Path("/etc/pki/consumer/cert.pem").exists():
             raise Refused("unregister-uncertain")
         return {"status": "unregistered", "consumer_id": current}
@@ -256,7 +286,10 @@ def execute(request):
         "rhel-" + major + "-for-" + arch + "-" + part + "-rpms"
         for part in ("baseos", "appstream")
     ]
-    run(["subscription-manager", "repos"] + ["--enable=" + repo for repo in repos])
+    run(
+        ["subscription-manager", "repos"] + ["--enable=" + repo for repo in repos],
+        command="repos-enable",
+    )
     for package in ("openssl", "acl"):
         listing = run(
             [
@@ -267,7 +300,8 @@ def execute(request):
                 "list",
                 "--showduplicates",
                 package,
-            ]
+            ],
+            command="dnf-list-" + package,
         )
         # A zero exit for a multi-package list does not prove every package is
         # visible. Require each package from authorized content, not @System.
