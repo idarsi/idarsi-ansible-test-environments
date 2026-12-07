@@ -34,6 +34,14 @@ and legacy `guest-command`, while rejecting credential-bearing invented reasons.
 Direct and supervised assembly tests verify manifest-to-CLI propagation,
 cleanup after content failure, and pending unregister diagnostics after VM
 deletion. These tests do not identify the cause of earlier native failures.
+`test_isolated_rhsm_repos.py` adds synthetic exact upstream repository reports,
+unknown/conflicting text, unrequested IDs, partial multi-enable success,
+zero-exit nonclassification, private canaries in both streams, simultaneously
+ready stream events, combined 64-KiB boundaries, deadline and reaping checks.
+The controller's independent exact vocabulary retains all 19 legacy and 28
+command-failure reasons and adds only two repos-enable reports; invented
+entitlement reasons are rejected. Both new reports also pass through sealed
+manifest/CLI assembly tests with authoritative cleanup preserved.
 Private-filesystem provider cases also prove canonical excluded paths and their
 Linux `//...` / `..` aliases refuse before any file open, while a valid provider
 outside the exclusion still works. Host-private-key placement applies the same

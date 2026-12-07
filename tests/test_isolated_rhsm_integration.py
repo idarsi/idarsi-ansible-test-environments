@@ -577,10 +577,11 @@ class AssembledLifecycleTests(unittest.TestCase):
             self.events.index("unregister"), self.events.index("domain-deleted")
         )
 
-    def diagnostic_failure_then_cleanup(self, *, supervised):
+    def diagnostic_failure_then_cleanup(
+        self, *, supervised, reason="guest-command-dnf-list-acl-timeout"
+    ):
         if supervised:
             self.supervised()
-        reason = "guest-command-dnf-list-acl-timeout"
         original = self.respond
 
         def respond(request):
@@ -615,6 +616,17 @@ class AssembledLifecycleTests(unittest.TestCase):
 
     def test_supervised_command_diagnosis_survives_manifest_cli_and_cleanup(self):
         self.diagnostic_failure_then_cleanup(supervised=True)
+
+    def test_direct_no_repositories_report_survives_manifest_cli_and_cleanup(self):
+        self.diagnostic_failure_then_cleanup(
+            supervised=False, reason="guest-command-repos-enable-no-repositories"
+        )
+
+    def test_supervised_unavailable_report_survives_manifest_cli_and_cleanup(self):
+        self.diagnostic_failure_then_cleanup(
+            supervised=True,
+            reason="guest-command-repos-enable-requested-repository-unavailable",
+        )
 
     def test_unregister_command_diagnosis_remains_pending_after_vm_deletion(self):
         self.assertEqual(self.invoke()[0], 0)

@@ -223,16 +223,40 @@ The existing `reason` field additionally accepts
 
 * `COMMAND`: `release-rpm`, `prerequisites-rpm`, `identity`, `unregister`,
   `repos-enable`, `dnf-list-openssl`, or `dnf-list-acl`.
-* `FAILURE`: `timeout` (including waiting after stdout closes), `nonzero`,
+* `FAILURE`: `timeout` (including waiting after captured streams close), `nonzero`,
   `output-limit`, or `spawn` (the native process could not be started).
 
-Labels identify fixed adapter call sites, not values extracted from argv,
-credentials, package output, exception messages or server responses. No raw exit
+Only a nonzero `repos-enable` additionally accepts these exact safe codes:
+
+* `guest-command-repos-enable-no-repositories`: the tool reports
+  `This system has no repositories available through subscriptions.`
+* `guest-command-repos-enable-requested-repository-unavailable`: the tool reports
+  `Error: '<repoid>' does not match a valid repository ID. Use "subscription-manager repos --list" to see valid repositories.`
+  for one or both of the two statically requested platform repository IDs.
+
+These C-locale templates are validated against upstream
+[`ReposCommand._set_repo_status`](https://github.com/candlepin/subscription-manager/blob/5e094e3d9d00f6935405127f4a2c2f85e8adc8b7/src/subscription_manager/cli_command/repos.py),
+not proof of an installed downstream version's behavior. They classify a
+tool/service-reported condition, not an entitlement diagnosis. Unknown,
+malformed or conflicting reports retain `guest-command-repos-enable-nonzero`.
+Exact requested-repository success lines may accompany the unavailable report
+because multiple enable actions are not atomic; this still fails preparation.
+Other additional text, including a different repository ID, remains generic.
+No native text is exported. A zero exit is never classified by these templates.
+
+Labels identify fixed adapter call sites and allowlisted conditions; they never
+embed argv, credentials, package output, exception messages or server responses. No raw exit
 code, stdout, stderr, URL or native exception detail is exposed. For example,
 `scenario-context: RHSM guest-command-dnf-list-acl-timeout` identifies a failed
 package-list command, but does not prove a CDN, entitlement or network cause.
-The existing 40-second per-command deadline and 64-KiB stdout limit are unchanged;
-there are no retries or registration behavior changes.
+The existing 40-second per-command deadline is unchanged. For `repos-enable`
+only, stdout and stderr are drained concurrently with a **combined** 64-KiB
+limit and retained only in guest memory; other commands still discard stderr
+and bound stdout to 64 KiB. Limit/timeout failures take precedence over message
+classification; children are killed if necessary and reaped on every path.
+There are no retries or registration behavior changes. Such reports may require
+organization/Satellite content-access or content-view administrator action;
+they never authorize automatic attach, refresh, re-registration or weaker TLS/GPG.
 
 The controller accepts only this finite vocabulary plus the existing reasons.
 It retains preparation failures in the sealed operation result in the private

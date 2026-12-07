@@ -542,6 +542,11 @@ class OwnedTests(unittest.TestCase):
                 0,
                 "guest-operation-failed",
             ),
+            (
+                b'{"status":"error","reason":"guest-command-repos-enable-not-entitled"}',
+                0,
+                "guest-operation-failed",
+            ),
             (b'{"status":"error","reason":"guest-command"}', 0, "guest-command"),
         ) + tuple(
             (json.dumps({"status": "error", "reason": reason}).encode(), 0, reason)
@@ -643,7 +648,8 @@ class GuestAdapterTests(unittest.TestCase):
                     )
                     selector = Mock()
                     selector.get_map.side_effect = [True, False]
-                    event = types.SimpleNamespace(fileobj=child.stdout)
+                    buffer = bytearray()
+                    event = types.SimpleNamespace(fileobj=child.stdout, data=buffer)
                     selector.select.return_value = [(event, 1)] * (
                         9 if failure == "output-limit" else 1
                     )
@@ -691,6 +697,12 @@ class GuestAdapterTests(unittest.TestCase):
                         contextlib.redirect_stderr(io.StringIO()) as errors,
                     ):
                         selector_factory.return_value.__enter__.return_value = selector
+
+                        def register(stream, events, data, event=event, child=child):
+                            if stream is child.stdout:
+                                event.data = data
+
+                        selector.register.side_effect = register
                         self.assertEqual(rhsm_guest.main(), 0)
                     self.assertEqual(
                         json.loads(output.getvalue()),
@@ -699,11 +711,16 @@ class GuestAdapterTests(unittest.TestCase):
                     self.assertEqual(errors.getvalue(), "")
                     self.assertNotIn(secret, output.getvalue())
                     self.assertIs(
-                        spawn.call_args.kwargs["stderr"], rhsm_guest.subprocess.DEVNULL
+                        spawn.call_args.kwargs["stderr"],
+                        rhsm_guest.subprocess.PIPE
+                        if command == "repos-enable"
+                        else rhsm_guest.subprocess.DEVNULL,
                     )
                     if failure != "spawn":
                         child.kill.assert_called_once()
                         child.stdout.close.assert_called_once()
+                        if command == "repos-enable":
+                            child.stderr.close.assert_called_once()
                         self.assertGreaterEqual(child.wait.call_count, 1)
 
     def test_command_label_is_not_derived_from_argv_and_success_is_unchanged(self):
@@ -719,9 +736,11 @@ class GuestAdapterTests(unittest.TestCase):
         child.poll.return_value = 0
         selector = Mock()
         selector.get_map.side_effect = [True, True, False]
-        selector.select.return_value = [
-            (types.SimpleNamespace(fileobj=child.stdout), 1)
-        ]
+        event = types.SimpleNamespace(fileobj=child.stdout)
+        selector.select.return_value = [(event, 1)]
+        selector.register.side_effect = lambda stream, events, data: setattr(
+            event, "data", data
+        )
         with (
             patch.object(rhsm_guest.subprocess, "Popen", return_value=child),
             patch.object(rhsm_guest.selectors, "DefaultSelector") as factory,
@@ -882,7 +901,7 @@ class GuestAdapterTests(unittest.TestCase):
         consumer = str(uuid.uuid4())
         for major in ("9", "10"):
 
-            def listing(argv, *, command, major=major):
+            def listing(argv, *, command, requested_repos=(), major=major):
                 return (
                     argv[-1] + ".x86_64 1.0 rhel-" + major + "-for-x86_64-baseos-rpms\n"
                 )
@@ -901,6 +920,13 @@ class GuestAdapterTests(unittest.TestCase):
                     }
                 )
             self.assertEqual(response["status"], "ready")
+            self.assertEqual(
+                run.call_args_list[0].kwargs["requested_repos"],
+                [
+                    "rhel-" + major + "-for-x86_64-baseos-rpms",
+                    "rhel-" + major + "-for-x86_64-appstream-rpms",
+                ],
+            )
             self.assertEqual(
                 run.call_args_list[0].args[0],
                 [

@@ -411,7 +411,13 @@ class CredentialPreflightTests(unittest.TestCase):
         }
         self.assertEqual(len(legacy_reasons), 19)
         self.assertEqual(len(command_reasons), 28)
-        self.assertEqual(rhsm.REASONS, legacy_reasons | command_reasons)
+        report_reasons = {
+            "guest-command-repos-enable-no-repositories",
+            "guest-command-repos-enable-requested-repository-unavailable",
+        }
+        self.assertEqual(
+            rhsm.REASONS, legacy_reasons | command_reasons | report_reasons
+        )
 
 
 if __name__ == "__main__":

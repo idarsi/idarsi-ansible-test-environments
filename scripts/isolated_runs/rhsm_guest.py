@@ -33,6 +33,11 @@ COMMAND_REASONS = frozenset(
     "guest-command-" + command + "-" + failure
     for command in COMMANDS
     for failure in COMMAND_FAILURES
+) | frozenset(
+    {
+        "guest-command-repos-enable-no-repositories",
+        "guest-command-repos-enable-requested-repository-unavailable",
+    }
 )
 
 
@@ -49,7 +54,46 @@ def unique_object(pairs):
     return value
 
 
-def run(argv, *, command):
+def repos_failure(stdout, stderr, requested_repos):
+    """Classify exact C-locale reports, never infer an entitlement cause."""
+    reasons = set()
+    unavailable = {
+        "Error: '" + repo + "' does not match a valid repository ID. "
+        'Use "subscription-manager repos --list" to see valid repositories.'
+        for repo in requested_repos
+    }
+    enabled = {
+        "Repository '" + repo + "' is enabled for this system."
+        for repo in requested_repos
+    }
+    saw_enabled = False
+    for stream in (stdout, stderr):
+        try:
+            lines = stream.decode("utf-8").splitlines()
+        except UnicodeDecodeError:
+            return "nonzero"
+        for line in lines:
+            if not line:
+                continue
+            if (
+                line
+                == "This system has no repositories available through subscriptions."
+            ):
+                reasons.add("no-repositories")
+            elif line in unavailable:
+                reasons.add("requested-repository-unavailable")
+            elif line in enabled:
+                # Multiple --enable actions are not atomic.
+                saw_enabled = True
+            else:
+                # Unknown/additional diagnostics may change the meaning.
+                return "nonzero"
+    if len(reasons) != 1 or (saw_enabled and "no-repositories" in reasons):
+        return "nonzero"
+    return next(iter(reasons))
+
+
+def run(argv, *, command, requested_repos=()):
     # Native tools may print server details; do not inherit adapter descriptors.
     # Labels come only from static call sites, never argv, output or credentials.
     if command not in COMMANDS:
@@ -60,16 +104,21 @@ def run(argv, *, command):
             argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE if command == "repos-enable" else subprocess.DEVNULL,
             env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
         )
     except OSError:
         raise Refused(prefix + "spawn") from None
     output = bytearray()
+    errors = bytearray()
     try:
         with selectors.DefaultSelector() as selector:
-            os.set_blocking(child.stdout.fileno(), False)
-            selector.register(child.stdout, selectors.EVENT_READ)
+            streams = [(child.stdout, output)]
+            if command == "repos-enable":
+                streams.append((child.stderr, errors))
+            for stream, buffer in streams:
+                os.set_blocking(stream.fileno(), False)
+                selector.register(stream, selectors.EVENT_READ, buffer)
             deadline = time.monotonic() + 40
             while selector.get_map():
                 remaining = deadline - time.monotonic()
@@ -79,11 +128,16 @@ def run(argv, *, command):
                     block = os.read(event.fileobj.fileno(), 8192)
                     if not block:
                         selector.unregister(event.fileobj)
-                    output.extend(block)
-                    if len(output) > 65536:
+                    event.data.extend(block)
+                    if len(output) + len(errors) > 65536:
                         raise Refused(prefix + "output-limit")
             if child.wait(timeout=max(0.1, deadline - time.monotonic())):
-                raise Refused(prefix + "nonzero")
+                failure = (
+                    repos_failure(output, errors, requested_repos)
+                    if command == "repos-enable"
+                    else "nonzero"
+                )
+                raise Refused(prefix + failure)
         return output.decode("utf-8")
     except subprocess.TimeoutExpired:
         raise Refused(prefix + "timeout") from None
@@ -92,6 +146,8 @@ def run(argv, *, command):
             child.kill()
         child.wait()
         child.stdout.close()
+        if command == "repos-enable":
+            child.stderr.close()
 
 
 def release():
@@ -289,6 +345,7 @@ def execute(request):
     run(
         ["subscription-manager", "repos"] + ["--enable=" + repo for repo in repos],
         command="repos-enable",
+        requested_repos=repos,
     )
     for package in ("openssl", "acl"):
         listing = run(

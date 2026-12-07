@@ -10,6 +10,12 @@ This private working-tree contract is not runtime qualification.
   existing bootstrap object, protocol and JSON shapes are unchanged. The reason
   vocabulary preserves all 19 legacy codes and adds 28 finite command/failure
   codes documented in [bounded command diagnostics](docs/rhsm-bootstrap.md#bounded-command-diagnostics).
+  This includes two diagnostic-only nonzero `repos-enable` reports:
+  `guest-command-repos-enable-no-repositories` and
+  `guest-command-repos-enable-requested-repository-unavailable`. Exact native
+  messages are inspected only in guest memory under a combined stdout/stderr
+  size limit and deadline; ambiguous/unknown text stays generic. These reports
+  do not establish an entitlement cause or alter registration/content behavior.
 * Standalone metadata probe, before selection or provider creation:
   `scenario-context rhsm-preflight --credential-file ABSOLUTE_PATH`.
   It accepts no role/scenario/guest/backend/root/enablement arguments. Before
