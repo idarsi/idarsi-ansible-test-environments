@@ -38,6 +38,67 @@ def validate_gate(data, run_id):
     return data
 
 
+def checkpoint_gate(store: Store, run_id: str) -> dict:
+    """Observe a gate without granting authority or taking the admission lock.
+
+    Only an otherwise safe, unlinked first descriptor permits one fresh read.
+    Its contents are discarded: the different, still-named replacement must
+    strictly validate as closed. This is a stop signal, never authorization.
+    """
+    from .readonly import directory
+
+    directory(store.root, private=True)
+    path = directory(store.directory(run_id), private=True)
+    parent = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        def metadata(info, links):
+            if (
+                not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink not in links
+            ):
+                raise RunError("Unsafe supervised admission checkpoint gate")
+
+        def identity(info):
+            return info.st_dev, info.st_ino
+
+        def named():
+            return os.stat("admission.json", dir_fd=parent, follow_symlinks=False)
+
+        replacement = None
+        for attempt in range(2):
+            fd = os.open(
+                "admission.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                dir_fd=parent,
+            )
+            with os.fdopen(fd) as stream:
+                info = os.fstat(stream.fileno())
+                metadata(info, (1,) if attempt else (0, 1))
+                current = named()
+                metadata(current, (1,))
+                if attempt == 0 and info.st_nlink == 0:
+                    if identity(info) == identity(current):
+                        raise RunError("Unlinked admission checkpoint gate is still named")
+                    replacement = identity(current)
+                    continue
+                if (
+                    identity(info) != identity(current)
+                    or (attempt and identity(info) != replacement)
+                ):
+                    raise RunError("Admission checkpoint gate changed")
+                data = validate_gate(json.load(stream), run_id)
+                metadata(os.fstat(stream.fileno()), (1,))
+                current = named()
+                metadata(current, (1,))
+                if identity(info) != identity(current):
+                    raise RunError("Admission checkpoint gate changed")
+                if attempt and data["state"] != "closed":
+                    raise RunError("Replacement admission checkpoint gate is not closed")
+                return data
+        raise RunError("Admission checkpoint gate changed")
+    finally:
+        os.close(parent)
+
+
 def initialize(store: Store, run_id: str) -> None:
     """Supervisor-only initialization, before any scenario worker is launched."""
     with lock(store.directory(run_id) / ".admission.lock"):

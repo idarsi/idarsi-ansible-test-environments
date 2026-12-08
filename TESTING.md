@@ -67,6 +67,37 @@ across process arguments/environments, configuration, manifests, diagnostics
 and logs. No real credentials, registration, VM creation or resource-heavy
 tests are authorized by unit/static implementation review.
 
+## Bounded V1 cooperative-stop gate observation
+
+Only the create checkpoint reader may discard an otherwise private regular
+gate descriptor whose link count has become zero during atomic closure. It
+opens at most one different, currently named replacement, requiring the same
+run generation, strict metadata, stable named/descriptor identity, and a
+**closed** state. It never uses the unlinked contents or accepts a replacement
+open gate. The strict authorization/cleanup gate reader and lock order are
+unchanged; no new settlement or cleanup authority is introduced.
+
+`test_isolated_checkpoint_gate` uses private real files and a module-local OS
+proxy to force this interleaving, including FIFO, hardlink, mode, generation,
+open-replacement and second-replacement refusal. Positive ownership/mode/link
+observations are real. Foreign-UID and contradictory same-inode negative
+observations are explicitly synthetic (no global OS or UID patch).
+`test_isolated_create_stop` also exercises the actual CLI stopped-create seal
+through this production checkpoint and verifies subsequent admission refusal.
+These are focused regressions, not native backend or general interruption-safe
+cleanup qualification. Prior uncaptured failures are not retroactively
+attributed to this interleaving.
+
+Use the existing pinned controller's Python with this checkout's `scripts`
+and `tests` on `PYTHONPATH`, without activating or installing the checkout:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode \
+  PYTHONPATH="$PWD/scripts:$PWD/tests" /path/to/approved/controller/bin/python \
+  -m unittest -v test_isolated_checkpoint_gate test_isolated_create_stop \
+  test_isolated_admission test_isolated_cooperative_stop
+```
+
 ## Cache-owned private-overlay power checks
 
 ### Native campaign 394 regression and correction boundary
