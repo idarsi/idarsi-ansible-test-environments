@@ -13,6 +13,7 @@ import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import fixture_image_consumer_child as consumer_fixture
 from fixture_data import dummy_data_directory
 from fixture_umask import current_umask
 
@@ -22,6 +23,7 @@ from isolated_runs.state import RunError, Store
 from isolated_runs.storage import Storage, STORAGE
 from isolated_runs.storage_references import member
 HOST_LABEL_POLICY = copied_label.host_policy
+CONSUMER_HELPER_SHA256 = "a76f3d1873fb5dfb2a0dc4c10dca411fe28d3bdff7c13056c1c4df1816b67108"
 
 
 class ImportCopyTests(unittest.TestCase):
@@ -1206,26 +1208,59 @@ class ImportCopyTests(unittest.TestCase):
         self.assertEqual("start", command.call_args.args[0][-2])
 
     def test_two_consumers_serialize_to_one_publication_without_builder(self):
+        consumer_fixture.run_owned_fixture(CONSUMER_HELPER_SHA256)
+
+    def _exercise_two_consumers(self):
+        report_root, token = self._consumer_report_root, self._consumer_token
+        original_bytes = self.source.read_bytes()
+        with image_import.source_file(str(self.source)) as fd:
+            original_security = image_import.security(fd)
         barrier = threading.Barrier(2)
         results, errors = [], []
+
         def consumer():
             try:
                 barrier.wait(timeout=3)
                 results.append(self.resolve())
             except BaseException as error:
                 errors.append(error)
-        with patch.object(self.cache, "publish", wraps=self.cache.publish) as publication:
-            threads = [threading.Thread(target=consumer) for _ in range(2)]
+
+        publication_patch = patch.object(
+            self.cache, "publish", wraps=self.cache.publish
+        )
+        publication = publication_patch.start()
+        threads = self._consumer_threads = []
+        try:
+            threads.extend(threading.Thread(target=consumer) for _ in range(2))
+            consumer_fixture._register_consumers(self)
             for thread in threads:
                 thread.start()
             for thread in threads:
                 thread.join(timeout=5)
             self.assertTrue(all(not thread.is_alive() for thread in threads))
-        self.assertEqual([], errors)
-        self.assertEqual(1, publication.call_count)
-        self.assertEqual(2, len(results))
-        self.assertEqual(results[0], results[1])
-        self.assertTrue(all(argv[0] == "qemu-img" for argv, _ in self.commands))
+            self.assertEqual([], errors)
+            self.assertEqual(1, publication.call_count)
+            self.assertEqual(2, len(results))
+            self.assertEqual(results[0], results[1])
+            self.assertTrue(all(argv[0] == "qemu-img" for argv, _ in self.commands))
+            with image_import.source_file(str(self.source)) as fd:
+                self.assertEqual(original_security, image_import.security(fd))
+            self.assertEqual(original_bytes, self.source.read_bytes())
+            record = results[0]
+            image = Path(record["path"])
+            self.assertEqual(original_bytes, image.read_bytes())
+            self.assertEqual(image, self.cache.lookup(record["binding"]))
+            provenance = json.loads((image.parent / "provenance.json").read_text())
+            self.assertEqual(
+                record["binding"]["recipe"]["sha256"], provenance["image"]["sha256"]
+            )
+            self.assertEqual(
+                image_import.public_binding(record["binding"]),
+                json.loads((image.parent / "intent.json").read_text()),
+            )
+        finally:
+            consumer_fixture.drain_or_park(threads, report_root, token)
+            publication_patch.stop()
 
     def test_identical_platform_inputs_share_resolved_authority_without_reopening_original(self):
         actual = image_import.resolve

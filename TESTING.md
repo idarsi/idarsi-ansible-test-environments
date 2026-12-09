@@ -30,6 +30,37 @@ The tested code packet remains unchanged; this documentation update reruns no
 tests and adds no full-suite, broader image-import concurrency, native/backend
 or process-workload qualification.
 
+## Contained concurrent image-import fixture
+
+The [fixed child helper](tests/fixture_image_consumer_child.py) contains the
+original two-consumer test-only workload. Select this exact method from the
+[import fixtures](tests/test_isolated_image_import.py), not the whole module:
+`test_isolated_image_import.ImportCopyTests.test_two_consumers_serialize_to_one_publication_without_builder`.
+Ordinary CI needs no new CLI/configuration; the preceding data/private policy
+still applies. The trusted-checkout manifest establishes parent/child source
+consistency, not independent qualification or a sandbox.
+
+The parent requires Linux's main thread, default SIGCHLD/default Python SIGINT
+handlers, unblocked SIGINT/SIGTERM/SIGCHLD, and exclusive child reaping (no
+competing generic reaper). Parent death and malicious-same-UID behavior have no
+cleanup/containment guarantee. Capture ends after fixture cleanup and final GC,
+before report publication and interpreter shutdown.
+
+**Scoped independent runtime gate: PASS**, on Current Python **3.12.16** and
+Minimum Python **3.9.25**. Each ran import-only, functional and one-SIGINT
+cancellation checks: **six commands**, once each, without retries.
+Import reports had all-zero counters; functional reports had **two attempts,
+two starts, zero alive workers**, and zero warnings/unraisables/denials, with
+the real filesystem assertions intact. Cancellation collected raw SIGTERM
+status **15** and joined the senders; child capture was **unavailable**, not zero.
+Parent warnings/unraisables/denials were zero. There were **six controller and
+six outer ECHILD observations**; **12/12** outer envelopes and **16/16** tracked
+allocations were removed. All **70** source hashes remained stable.
+
+This qualifies neither the full suite nor native-image/backend execution.
+Repeated-SIGINT handling has pure-test evidence only, not real multi-SIGINT
+qualification. This documentation update reruns no tests.
+
 ## Experimental same-root lifecycle component
 
 The [component contract](docs/lifecycle-component.md) is not native/default,
