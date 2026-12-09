@@ -244,8 +244,8 @@ class RouteSchemaTests(unittest.TestCase):
 class RouteRecoveryTests(unittest.TestCase):
     def setUp(self):
         self.fixture = fixtures.RecoveryTests(methodName="runTest")
-        self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp()
         self.fixture.data["subnet"] = "10.1.0.0/24"
         self.fixture.store.save(self.fixture.data)
         self.fixture.new_boot()

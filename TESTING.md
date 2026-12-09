@@ -61,6 +61,26 @@ This qualifies neither the full suite nor native-image/backend execution.
 Repeated-SIGINT handling has pure-test evidence only, not real multi-SIGINT
 qualification. This documentation update reruns no tests.
 
+## Nested fixture cleanup and lock sentinel
+
+The [eight cleanup regressions](tests/test_isolated_fixture_cleanup.py) register
+nested cleanup before `setUp`, preserving setup errors and exactly-once cleanup.
+The exact [`test_isolated_runs.StoreTests.test_symlink_lock_refused`](tests/test_isolated_runs.py)
+uses a private owned sentinel, requires `ELOOP`, and checks content/security
+metadata nonmutation before the final read; atime is excluded.
+
+Developer evidence covers the same **nine selectors** on Current **3.12.16** and
+Minimum **3.9.25**, not 18 unique tests. Independent Current ran the same nine
+once: **PASS**, inner/outer statuses **0/0**, zero errors/failures/skips/denials,
+warnings (including bootstrap) or unraisables, complete final GC and positive
+ECHILD. The private `0700` root and fixture temporary directory were removed;
+all **78** source hashes and the data file remained unchanged.
+
+This is test-only: producing-source ancestry policy, V1 and production behavior
+are unchanged. It qualifies no full suite, native/backend, VM, SSH or RHSM work.
+No additional real-process gate is needed for this ordering packet. No tests
+are rerun here; unchanged F841/F401 baselines are not a Ruff-clean claim.
+
 ## Experimental same-root lifecycle component
 
 The [component contract](docs/lifecycle-component.md) is not native/default,

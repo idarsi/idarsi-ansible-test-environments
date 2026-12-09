@@ -1,6 +1,7 @@
 """Cheap isolation contract tests: no libvirt, Podman or Molecule execution."""
 
 import contextlib
+import errno
 import io
 import ipaddress
 import json
@@ -8,6 +9,7 @@ import multiprocessing
 import os
 from pathlib import Path
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -91,10 +93,63 @@ class StoreTests(StoreFixture):
             Store(root)
 
     def test_symlink_lock_refused(self):
+        sentinel = Path(self.temporary.name) / "lock-sentinel"
+        contents = b"private synthetic lock sentinel; never operator input\n"
+        fd = os.open(
+            sentinel,
+            os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
+            0o600,
+        )
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(contents)
+
+        def metadata():
+            info = sentinel.lstat()
+            xattrs = None
+            if hasattr(os, "listxattr") and hasattr(os, "getxattr"):
+                try:
+                    names = os.listxattr(sentinel, follow_symlinks=False)
+                except OSError as error:
+                    if error.errno not in (
+                        errno.ENOTSUP,
+                        errno.EOPNOTSUPP,
+                        errno.ENOSYS,
+                    ):
+                        raise
+                else:
+                    # Once names are available, every value must be readable.
+                    xattrs = {
+                        name: os.getxattr(sentinel, name, follow_symlinks=False)
+                        for name in names
+                    }
+            return {
+                **{
+                    field: getattr(info, field)
+                    for field in (
+                        "st_dev",
+                        "st_ino",
+                        "st_uid",
+                        "st_gid",
+                        "st_mode",
+                        "st_nlink",
+                        "st_size",
+                        "st_mtime_ns",
+                        "st_ctime_ns",
+                    )
+                },
+                "type": stat.S_IFMT(info.st_mode),
+                "xattrs": xattrs,
+            }
+
         path = Path(self.temporary.name) / ".lock"
-        path.symlink_to("/dev/null")
-        with self.assertRaises(OSError), lock(path):
-            pass
+        path.symlink_to(sentinel)
+        before = metadata()
+        with self.assertRaises(OSError) as raised, lock(path):
+            self.fail("Symlink lock unexpectedly acquired")
+        self.assertEqual(errno.ELOOP, raised.exception.errno)
+        self.assertEqual(before, metadata())  # Compare before the final content read.
+        # atime is intentionally excluded from the preceding metadata comparison.
+        self.assertEqual(contents, sentinel.read_bytes())
 
     def test_cleanup_failure_retains_lease_and_manifest(self):
         run = self.allocate()

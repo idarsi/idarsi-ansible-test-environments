@@ -121,8 +121,8 @@ class NamespaceContextTests(unittest.TestCase):
 class ReviewStateTests(unittest.TestCase):
     def setUp(self):
         self.fixture = fixtures.RecoveryTests(methodName="runTest")
-        self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp()
 
     def nft_boundary(self, expressions):
         fixture = self.fixture
@@ -355,8 +355,8 @@ class MountAndProcessTests(unittest.TestCase):
 class LegacyBindingTests(unittest.TestCase):
     def setUp(self):
         self.fixture = fixtures.RecoveryTests(methodName="runTest")
-        self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp()
         self.root = self.fixture.root / "helper"
         self.prefix = self.root / ".venv/ansible-current"
         self.current = {
