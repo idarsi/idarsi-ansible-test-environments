@@ -1,6 +1,7 @@
 """Persistent direct contexts and fail-closed supervised lifecycle bindings."""
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -316,8 +317,20 @@ def worker(store: Store, run_id: str, operation_id: str, action: str) -> None:
 
 
 def direct(args: argparse.Namespace, store: Store, result: dict, config: dict) -> dict:
-    path, identity = pointer_path(store, result)
-    with lock(path.with_suffix(".lock")):
+    if args.action in ("resolve", "capabilities", "inspect"):
+        path, identity = existing_pointer_path(store, result)
+        try:
+            info = path.parent.lstat()
+        except FileNotFoundError:
+            return result
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) != 0o700):
+            raise RunError("Unsafe existing context directory")
+        manager = contextlib.nullcontext()
+    else:
+        path, identity = pointer_path(store, result)
+        manager = lock(path.with_suffix(".lock"))
+    with manager:
         data = None
         if path.exists() or path.is_symlink():
             pointer = read_private(path)
@@ -484,7 +497,17 @@ def main(argv=None) -> int:
             or args.profile is not None or args.apply or args.plan is not None or args.accept_profile is not None
         ):
             raise RunError("Recovery diagnostic options are only valid for recover-network-tail")
-        store = Store.open_existing() if args.action == rhsm.ACTION else Store()
+        if args.action in ("resolve", "capabilities", "inspect"):
+            # Prospective read-only resolution needs the passwd root spelling,
+            # not first-use initialization. Supervised loads still fail closed.
+            root = Store.default_root()
+            try:
+                store = Store.open_existing(root)
+            except FileNotFoundError:
+                store = Store.__new__(Store)
+                store.root = root
+        else:
+            store = Store.open_existing() if args.action == rhsm.ACTION else Store()
         if args.action == "_worker":
             worker(store, *args.worker_args)
             return 0

@@ -595,7 +595,7 @@ def main(argv=None) -> int:
             }, sort_keys=True))
             return 1
     try:
-        store = Store()
+        store = Store.open_existing() if args.command == "inspect" else Store()
         if args.command == "run":
             if args.startup_request is not None:
                 from . import startup_requests

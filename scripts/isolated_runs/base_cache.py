@@ -211,6 +211,10 @@ class BaseCache:
         self.storage = storage
         self.root = storage.root / "managed-base-cache"
 
+    def _standalone(self, image):
+        """Default V1 validation; experimental adapters may bind a fixed transport."""
+        return standalone(image)
+
     @contextlib.contextmanager
     def directory(self):
         with self.storage.directory() as parent:
@@ -316,7 +320,7 @@ class BaseCache:
 
                         phase.enter_context(observation(self, binding, provenance, advance=advance_label))
                     published_fingerprint(image, provenance["image"], copied=is_image_import(binding))
-                    standalone(image)
+                    self._standalone(image)
                     self._verify_published_security(fd, path)
                     if is_image_import(binding):
                         self._verify_import_sharing(fd, path)
@@ -445,7 +449,7 @@ class BaseCache:
                         os.close(target)
                 if not imported and before != fingerprint(source):
                     raise RunError("Sealed builder disk changed during publication")
-                standalone(stage / "base.qcow2")
+                self._standalone(stage / "base.qcow2")
                 with source_file(stage / "base.qcow2") as sealed_fd:
                     require_label(sealed_fd)
                     os.fsync(sealed_fd)

@@ -682,7 +682,7 @@ class AssembledLifecycleTests(unittest.TestCase):
             saved["rhsm_cleanup"]["pending_consumers"][0]["consumer_id"], self.consumer
         )
         with (
-            patch.object(cli, "Store", return_value=self.store),
+            patch.object(cli.Store, "open_existing", return_value=self.store),
             contextlib.redirect_stdout(io.StringIO()) as output,
         ):
             self.assertEqual(cli.main(["inspect", self.run_id]), 0)

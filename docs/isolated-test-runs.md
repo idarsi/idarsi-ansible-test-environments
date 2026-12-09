@@ -1,5 +1,10 @@
 # Shared direct and supervised test runs (experimental)
 
+The separate [same-root Python lifecycle component](lifecycle-component.md)
+supports explicitly synthetic-domain reservation/settlement only. Its native
+process boundary is blocked; it adds no default, TUI or cross-root activation
+and does not replace the ordinary V1 execution contract below.
+
 The optional [RHSM bootstrap contract](rhsm-bootstrap.md) adds a separate
 `rhsm-prepare` mutation to existing admitted owned generations, never a new
 allocation or power-control action. `rhsm_cleanup` is an optional summary

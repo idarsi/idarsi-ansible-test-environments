@@ -363,7 +363,7 @@ class DirectContextTests(unittest.TestCase):
             patch.object(context, "resolved", return_value=(result, {})),
             contextlib.redirect_stdout(output),
         ):
-            store_class.return_value.load.return_value = {"subnet": "10.0.0.0/24"}
+            store_class.open_existing.return_value.load.return_value = {"subnet": "10.0.0.0/24"}
             self.assertEqual(context.main([
                 "inspect", "--backend", "podman", "--scenario", "podman-test",
             ]), 0)
