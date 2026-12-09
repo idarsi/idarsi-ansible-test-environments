@@ -13,6 +13,7 @@ import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from fixture_data import dummy_data_directory
 from fixture_umask import current_umask
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -30,8 +31,8 @@ class ImportCopyTests(unittest.TestCase):
         self.addCleanup(os.umask, current_umask())
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.root.chmod(0o755)  # This suite's positive inputs are already shareable.
+        self.private_root = Path(temporary.name)
+        self.root = dummy_data_directory(self)
         self.source = self.root / "selected.qcow2"
         self.source.write_bytes(b"standalone selected bytes for mocked descriptor")
         self.source.chmod(0o644)
@@ -43,7 +44,7 @@ class ImportCopyTests(unittest.TestCase):
         self.cache.root.chmod(0o755)
         self.platform = {"name": "instance-idarsi-patroni", "image_path": str(self.source),
                          "ssh_user": "molecule", "memory_mb": 2048, "vcpus": 2}
-        self.store = Store(self.root / "state")
+        self.store = Store(self.private_root / "state")
         self.origin = {"protocol": managed_owned.PROTOCOL, "endpoint": {}, "view": {},
                        "supervisor": {"pid": 99999, "start": "1"},
                        "daemon_host_uuid": "11111111-1111-4111-8111-111111111111"}
@@ -616,10 +617,15 @@ class ImportCopyTests(unittest.TestCase):
             with self.subTest(umask=oct(mask)):
                 previous = os.umask(mask)
                 fixture = type(self)("test_original_bytes_and_security_unchanged_excluding_atime")
+                self.addCleanup(fixture.doCleanups)
                 try:
                     fixture.setUp()
                     for path in (fixture.root, fixture.storage.root, fixture.cache.root):
                         self.assertEqual(0o755, path.stat().st_mode & 0o777)
+                    for path in (fixture.private_root, fixture.store.root):
+                        self.assertEqual(0o700, path.stat().st_mode & 0o777)
+                    self.assertEqual(fixture.private_root / "state", fixture.store.root)
+                    self.assertNotIn(fixture.root, fixture.store.root.parents)
                     self.assertEqual(0o644, fixture.source.stat().st_mode & 0o777)
                     with fixture.cache.directory():
                         pass  # Keep the real production mode guard in this regression.
@@ -786,7 +792,7 @@ class ImportCopyTests(unittest.TestCase):
         with self.assertRaises(OSError):
             self.allocation()
         self.assertEqual(before, set(run["id"] for run in self.store.runs()))
-        ephemeral = self.root / "direct-ephemeral"
+        ephemeral = self.private_root / "direct-ephemeral"
         ephemeral.mkdir(mode=0o700)
         direct = copy.deepcopy(current)
         direct["_idarsi_effective_ephemeral"] = str(ephemeral)

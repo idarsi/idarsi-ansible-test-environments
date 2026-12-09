@@ -1,5 +1,35 @@
 # Testing
 
+## Synthetic image-import fixture checks
+
+The test-only [data helper](tests/fixture_data.py) creates new owned `0755`
+directories containing **dummy synthetic bytes only**. The
+[import fixtures](tests/test_isolated_image_import.py) keep their original V1
+Store and ephemeral directories under a separate private `0700` root.
+
+`TEST_DATA_PARENT` is optional test-only configuration: its parent must already
+exist, be absolute and canonical, and pass ownership/searchability checks.
+The portable Linux default is `/tmp`; explicit empty or unsafe values refuse
+without fallback. Parents and ancestors are never created or chmodded.
+For local checks, an already qualified parent may be selected explicitly.
+Cleanup restores owner-write only on owned sealed `0555`/`0500` directories
+inside the identity-bound dummy root, then uses symlink-resistant removal.
+Files, symlink targets and external paths are never chmodded. Mounted fixture
+subtrees and malicious-same-UID isolation are outside this cooperative contract.
+
+Source-qualified developer evidence covers the same **25 selected methods**
+on Current Python **3.12.16** and Minimum Python **3.9.25**: all 22
+[helper regressions](tests/test_isolated_fixture_data.py) and the three authorized
+ImportCopy checks for caller umask, unchanged original bytes/security, and
+private/group-only input refusal. Each runtime removed **53/53** allocations.
+Independent Current acceptance passed **five overlapping helper edge cases**,
+with zero skips, warnings, launch-guard denials or children; **10/10** allocations
+and **2/2** envelopes were removed, with positive no-child observations.
+These counts overlap; neither 30 nor 50 unique methods are claimed.
+The tested code packet remains unchanged; this documentation update reruns no
+tests and adds no full-suite, broader image-import concurrency, native/backend
+or process-workload qualification.
+
 ## Experimental same-root lifecycle component
 
 The [component contract](docs/lifecycle-component.md) is not native/default,
