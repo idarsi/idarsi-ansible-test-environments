@@ -1,5 +1,957 @@
 # Testing
 
+## Portable GitHub Actions gate
+
+GitHub Actions runs YAML linting, `make check-scripts-ci check-dependencies`,
+then `make check-python-ci` on Python 3.12 without installing Molecule or Ansible.
+The shell CI target runs four mocked checker unit methods, then checks only
+tracked regular `*.sh` files and recognized Bash shebangs with `bash -n`.
+It uses working-checkout contents, does not follow symlink files/ancestors,
+removes `BASH_ENV`, and never executes script bodies. Git/read/launch/syntax
+errors and an empty selection fail the check.
+The Makefile's explicit `PYTHON_CI_TESTS` allowlist initially contains seven
+classes and 38 methods: logical names, config protocol, progress registry and
+environment handling, checkpoint drafts, synthetic RHSM repository reports,
+and guest-validation wire parsing. These use stdlib, mocks, temporary files and
+anonymous pipes; the synthetic RHSM reports need no subscription or native tool.
+
+This Python gate excludes real child processes, signals/peer coordination,
+image-consumer/dependency-ownership workloads, ACL/platform-specific checks,
+installed controllers/effective configuration, RHSM private placement/runtime
+tooling, and native/backend, VM, Podman, libvirt and SSH execution. The separate
+syntax checker launches only read-only Git listing and Bash syntax checks.
+Full shell/controller, rendering, stub and process fixtures remain local-only
+under the unchanged `make check-scripts` target.
+
+All local tests remain present. `make check-python` still performs full local
+discovery, and `make validate` still includes that full target. Broader-suite
+lifecycle-preparation subprocess and RHSM scratch-portability limitations are
+not resolved or qualified by this CI change. The allowlist is a scope definition,
+not a full-suite passing claim; historical scoped evidence below is unchanged.
+
+## Synthetic image-import fixture checks
+
+The test-only [data helper](tests/fixture_data.py) creates new owned `0755`
+directories containing **dummy synthetic bytes only**. The
+[import fixtures](tests/test_isolated_image_import.py) keep their original V1
+Store and ephemeral directories under a separate private `0700` root.
+
+`TEST_DATA_PARENT` is optional test-only configuration: its parent must already
+exist, be absolute and canonical, and pass ownership/searchability checks.
+The portable Linux default is `/tmp`; explicit empty or unsafe values refuse
+without fallback. Parents and ancestors are never created or chmodded.
+For local checks, an already qualified parent may be selected explicitly.
+Cleanup restores owner-write only on owned sealed `0555`/`0500` directories
+inside the identity-bound dummy root, then uses symlink-resistant removal.
+Files, symlink targets and external paths are never chmodded. Mounted fixture
+subtrees and malicious-same-UID isolation are outside this cooperative contract.
+
+Source-qualified developer evidence covers the same **25 selected methods**
+on Current Python **3.12.16** and Minimum Python **3.9.25**: all 22
+[helper regressions](tests/test_isolated_fixture_data.py) and the three authorized
+ImportCopy checks for caller umask, unchanged original bytes/security, and
+private/group-only input refusal. Each runtime removed **53/53** allocations.
+Independent Current acceptance passed **five overlapping helper edge cases**,
+with zero skips, warnings, launch-guard denials or children; **10/10** allocations
+and **2/2** envelopes were removed, with positive no-child observations.
+These counts overlap; neither 30 nor 50 unique methods are claimed.
+The tested code packet remains unchanged; this documentation update reruns no
+tests and adds no full-suite, broader image-import concurrency, native/backend
+or process-workload qualification.
+
+## Contained concurrent image-import fixture
+
+The [fixed child helper](tests/fixture_image_consumer_child.py) contains the
+original two-consumer test-only workload. Select this exact method from the
+[import fixtures](tests/test_isolated_image_import.py), not the whole module:
+`test_isolated_image_import.ImportCopyTests.test_two_consumers_serialize_to_one_publication_without_builder`.
+Ordinary CI needs no new CLI/configuration; the preceding data/private policy
+still applies. The trusted-checkout manifest establishes parent/child source
+consistency, not independent qualification or a sandbox.
+
+The parent requires Linux's main thread, default SIGCHLD/default Python SIGINT
+handlers, unblocked SIGINT/SIGTERM/SIGCHLD, and exclusive child reaping (no
+competing generic reaper). Parent death and malicious-same-UID behavior have no
+cleanup/containment guarantee. Capture ends after fixture cleanup and final GC,
+before report publication and interpreter shutdown.
+
+**Scoped independent runtime gate: PASS**, on Current Python **3.12.16** and
+Minimum Python **3.9.25**. Each ran import-only, functional and one-SIGINT
+cancellation checks: **six commands**, once each, without retries.
+Import reports had all-zero counters; functional reports had **two attempts,
+two starts, zero alive workers**, and zero warnings/unraisables/denials, with
+the real filesystem assertions intact. Cancellation collected raw SIGTERM
+status **15** and joined the senders; child capture was **unavailable**, not zero.
+Parent warnings/unraisables/denials were zero. There were **six controller and
+six outer ECHILD observations**; **12/12** outer envelopes and **16/16** tracked
+allocations were removed. All **70** source hashes remained stable.
+
+This qualifies neither the full suite nor native-image/backend execution.
+Repeated-SIGINT handling has pure-test evidence only, not real multi-SIGINT
+qualification. This documentation update reruns no tests.
+
+## Nested fixture cleanup and lock sentinel
+
+The [eight cleanup regressions](tests/test_isolated_fixture_cleanup.py) register
+nested cleanup before `setUp`, preserving setup errors and exactly-once cleanup.
+The exact [`test_isolated_runs.StoreTests.test_symlink_lock_refused`](tests/test_isolated_runs.py)
+uses a private owned sentinel, requires `ELOOP`, and checks content/security
+metadata nonmutation before the final read; atime is excluded.
+
+Developer evidence covers the same **nine selectors** on Current **3.12.16** and
+Minimum **3.9.25**, not 18 unique tests. Independent Current ran the same nine
+once: **PASS**, inner/outer statuses **0/0**, zero errors/failures/skips/denials,
+warnings (including bootstrap) or unraisables, complete final GC and positive
+ECHILD. The private `0700` root and fixture temporary directory were removed;
+all **78** source hashes and the data file remained unchanged.
+
+This is test-only: producing-source ancestry policy, V1 and production behavior
+are unchanged. It qualifies no full suite, native/backend, VM, SSH or RHSM work.
+No additional real-process gate is needed for this ordering packet. No tests
+are rerun here; unchanged F841/F401 baselines are not a Ruff-clean claim.
+
+## Experimental same-root lifecycle component
+
+The [component contract](docs/lifecycle-component.md) is not native/default,
+TUI or cross-root activation. The production boundary refuses every new V2
+process/tool/worker launch. Claims and leases use evidence domain
+`synthetic-component/v1`; native/old-domain authority refuses without migration.
+Ordinary V1 fixtures and execution paths are not converted to `fresh_store`.
+
+### Latest scoped tester acceptance (Current)
+
+**Scoped tester gate: PASS**, on Current **Python 3.12.16**, for the experimental
+same-root Python component and minimal default-cache compatibility only.
+Tested HEAD: `8cf5093`; tested tree:
+`3041723cf1a33e1ff85bdcdcbef1cc34dafa61a7`; tested staged SHA-256:
+`b53f5aa35d8afdbd9028ad786c62ea623db34cb500c1e571d2cb2724099f7c94`.
+This subsequent documentation-only update changes packet/tree digests, not the
+tested code/test bytes. No passing test was repeated for this update.
+
+The six unique process methods below are **source-qualified combined evidence**:
+the first four passed under reviewed V11 execution, the last two under reviewed
+V12 targeted execution. They were not rerun together under V15. Module prefix:
+`test_isolated_lifecycle_peer_processes.`.
+
+| Exact method | Qualified successful execution |
+|---|---|
+| `PeerProcessTests.test_retained_v2_claim_does_not_require_global_idle_for_v1_peers` | V11, PASS |
+| `PeerProcessTests.test_v1_is_a_kernel_waiter_during_pending_v2_head_then_progresses_once` | V11, PASS |
+| `PeerProcessTests.test_retained_lease_directories_exceed_reduced_descriptor_limit` | V11, PASS |
+| `PeerProcessTests.test_real_fifo_readers_refuse_in_bounded_independent_process` | V11, PASS |
+| `OriginalOwnerProcesses.test_fork_and_fresh_process_cannot_recover_uncommitted_original_permit` | V12, PASS; fork/spawn modes |
+| `ForkAllocatorFdTests.test_forked_child_cannot_keep_or_unlock_parent_allocator_lock` | V12, PASS; existing/factory subtests |
+
+These selected executions reconciled **26/26 inner statuses and 6/6 support
+statuses**, all expected zero, with **six positive ECHILD observations and zero
+guard denials**. They exercise same-root peer progress, a positive kernel waiter,
+bounded descriptors, FIFO refusal, original-owner refusal and inherited ALLOC
+FD handling; they are not native workload or complete interruption qualification.
+
+The two minimal cache methods then passed once each under reviewed V15
+zero-child execution:
+
+| Exact method | Result |
+|---|---|
+| `test_isolated_base_cache.CacheTests.test_cold_publish_and_warm_lookup` | PASS |
+| `test_isolated_base_cache.CacheTests.test_backing_external_data_or_invalid_qcow_refused` | PASS |
+
+Cache evidence reconciled **2/2 root and 2/2 support statuses**, all expected zero,
+with **two positive ECHILD observations**, zero project children, guard denials,
+resource warnings or timeouts. The second method covers raw format, backing
+filename and external data-file metadata: **three negative subcases of one
+method**, not three additional methods. Tiny private fixture bytes and the
+mocked command boundary were used; independent launch guards remained active.
+Normal fixture cleanup completed without a cleanup/permission workaround.
+This is fixture-safe cache compatibility, not real image-tool/backend execution
+or an entitlement test.
+
+The reviewed fixture-only parent-argument lifetime fix retains child arguments
+through registered join/cleanup, including failure paths. Relative to preceding
+developer tree `7908fbcee37fd02cc6a31c97134c9073c2684832`, the sole code/test file
+change was `tests/test_isolated_lifecycle_peer_processes.py`; production code
+did not change. Its tested SHA-256 is
+`b96fd7e5d9a559529ddb3cb07ae68a65bf9b2e06a8dc413efaf5249be2445bf0`.
+Current bytes match the tested tree and sealed tester evidence.
+
+Stable packet content digests exclude documentation. For each group below,
+sort the packet's repository-relative paths, form UTF-8 lines
+`<file-content-sha256><two spaces><path><newline>`, and SHA-256 those lines:
+
+| Tested packet group | Files | Content-manifest SHA-256 |
+|---|---:|---|
+| `scripts/` | 30 | `2db835b27cc2e91fee4e404beba4e6693d14289420f5ad48b068d0fe76926657` |
+| `tests/` | 16 | `3feb2459c38c74b0cde04f8f477f1afb31d0c03a40f6a6f0165dc12ec2425a85` |
+
+All 46 packet code/test files match the tested tree. Before this update, all 90
+V15 sealed project content records matched the candidate. Only the two authorized
+documentation records now differ; the other 88, including cache fixture source,
+still match. Shared V12 records match V15. This is not a new whole-seal approval
+for edited documentation. The sealed subset contains all 30 packet script files and
+14 of its 16 test files. `tests/test_isolated_context.py` and
+`tests/test_isolated_rhsm_integration.py` are unchanged in the tested tree but
+outside that process/cache seal; their accepted prior evidence is reused, not
+relabelled as current execution.
+
+External private evidence is retained as `FINAL-SCOPED-TESTER-PASS.md` and
+`TARGETED-AND-COMBINED-PASS.md`; raw launch procedures, ownership ledgers and
+identity records are deliberately not published here. Historical V10
+fixture-lifetime, V11 fifth-case fork-admission and V13 cache-cleanup **BLOCK**
+results remain BLOCK. Later source/harness-qualified successes neither convert
+those attempts to PASS nor reconstruct an unlogged historical FD identity.
+Earlier overlapping developer pure-test counts remain source-qualified records,
+not numbers to add into a global test total.
+
+Accepted prior S/J/RHSM evidence and default Store/actual-CLI/nonmutation checks
+are reused. **The two RHSM assembly tests were not rerun**; no new RHSM runtime
+or entitlement acceptance is claimed. Ordinary V1 remains unchanged. V2 native
+entry points still refuse; original-owner loss permanently retains UNCOMMITTED
+claims, while independently valid completed commits remain readable. No quota
+or global job serialization is introduced.
+
+This PASS does **not** qualify the full suite, Next/Minimum or a Python/platform
+matrix, native/default V2, cross-root exclusion, default TUI concurrency,
+multi-host/cluster, recovery activation, or a full guardian/interruption matrix.
+Concurrent multi-repository operation remains a requirement for later activation,
+not a claim proved by these same-root fixtures. Existing build/safety exceptions
+and S/J contracts below are unchanged. Final documentation review/security and
+explicit commit authorization remain separate gates; no commit/push is implied.
+
+### Historical developer checks and cutpoints
+
+The following source-qualified records preserve their original developer
+cutpoints. Their then-unrun/pending process labels are historical, superseded
+only by the scoped acceptance above, not retroactively converted into passes.
+
+The focused developer selectors below use private real files, locks, claim and
+slot journals, workspace creation/retirement, receipts and allocator commits.
+Process/context/approval/ordinary execution observations are explicitly
+**synthetic**, and subprocess APIs are traps in component tests. The native
+guard is not disabled to obtain a pass. These checks cover nonexistent
+passwd-default first/second V1 allocation, unenrolled legacy roots, authority
+rechecks, factory exclusivity/races, original inode binding, both directions
+of same-root V1/V2 exclusion, claim-before-workspace failure retention, more
+than 128 retained claims, huge-sequence refusal, required typed authority,
+native-after-claim retention, missing commit and original-owner finalization,
+ordinary closure without immutable result, and failed-result preservation.
+The matching pure planner/resource/control fixtures are imported without
+old broad V1 fixture conversion. `fixture_allocator` is for explicitly V2
+fixtures only.
+
+Use the existing approved Current controller; install nothing:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode \
+  PYTHONPATH="$PWD/scripts:$PWD/tests" .venv/ansible-current/bin/python -B -m unittest -v \
+  test_isolated_allocator_compat test_isolated_lifecycle_native_boundary \
+  test_isolated_lifecycle_kvm_plan test_isolated_lifecycle_resources \
+  test_isolated_lifecycle_control \
+  test_isolated_runs.StoreTests.test_discovery_failure_allocates_nothing \
+  test_isolated_runs.StoreTests.test_route_and_outstanding_lease_excluded \
+  test_isolated_runs.StoreTests.test_cleaned_lease_can_be_reused \
+  test_isolated_runs.DiscoveryTests
+```
+
+For current scoped acceptance see the summary above. Broader aggregate,
+guardian/interruption matrix and Current/Next compatibility qualification remain
+outside that acceptance. Do not select whole candidate closure modules
+merely because their names say “fixture”: some start processes. No native VM,
+Molecule, Podman, libvirt, multi-host or cluster execution is authorized by this
+packet. Full native safety and multi-repository concurrency are explicitly
+**not verified**, and previous approval/results do not fill those gaps.
+
+### First-pass blocking correction checks
+
+The correction packet's developer check uses
+`test_isolated_lifecycle_review_fixes` plus six affected allocator/settlement
+selectors, the existing native-refusal test, and two affected context inspection
+selectors: **22 pure in-process tests passed** on Python 3.12.16 in 6.510s.
+This is not a repeat or extension of the earlier full 53-selector result.
+After final fixture claim/HEAD-before-lease ordering and narrow CLI inspection
+scope adjustments, the three affected FD/CLI selectors were rechecked:
+**3 passed in 0.496s** (not three additional unique tests).
+The exact command was:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode \
+  PYTHONPATH="$PWD/scripts:$PWD/tests" .venv/ansible-current/bin/python -B -m unittest -v \
+  test_isolated_lifecycle_review_fixes \
+  test_isolated_allocator_compat.AllocatorCompatibilityTests.test_huge_head_sequence_checked_against_actual_inventory_first \
+  test_isolated_allocator_compat.AllocatorCompatibilityTests.test_partial_artifacts_refuse_before_discovery_without_repair \
+  test_isolated_allocator_compat.ComponentTests.test_reserve_real_claim_lease_workspace_and_v1_disjoint_then_positive_commit \
+  test_isolated_allocator_compat.ComponentTests.test_missing_commit_after_cleaned_head_retains_then_original_owner_finalization \
+  test_isolated_allocator_compat.ComponentTests.test_synthetic_ordinary_closure_without_immutable_result_retains_before_retirement \
+  test_isolated_allocator_compat.ComponentTests.test_synthetic_ordinary_public_result_sequence_preserves_failure_and_releases \
+  test_isolated_lifecycle_native_boundary \
+  test_isolated_context.DirectContextTests.test_supervised_inspect_includes_manifest_as_single_json_object \
+  test_isolated_context.DirectContextTests.test_inspection_and_capabilities_never_query_or_create_backend
+```
+
+The final affected-selector recheck was:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode \
+  PYTHONPATH="$PWD/scripts:$PWD/tests" .venv/ansible-current/bin/python -B -m unittest -v \
+  test_isolated_lifecycle_review_fixes.DescriptorReviewTests \
+  test_isolated_lifecycle_review_fixes.OrdinaryCliReviewTests
+```
+
+New pure cases establish static-before-flock ordering using an explicit owner
+completion hook, persistent partial refusal after acquisition, bounded observed
+FD use with 4 versus 24 **actual retained lease directories**, and released
+generation replacement refusal. Result cases deliberately ignore the worker's
+returned failure when calling `settle("passed")`, reject hash-consistent forged
+success in both independent verifiers, and cover contradictory/unknown results.
+Real FIFO permit/lock substitutions must use no-follow nonblocking opens before
+type validation; flag traps make an incorrect blocking implementation fail the
+unit assertion rather than hang a thread. Positive regular controls remain.
+The generated dependency artifact is executed with `runpy` in process while
+Popen/run/fork/execve are trapped; its refusal and output are constant and
+secret-safe. Actual ordinary CLI `main` and `run` reach real first/second
+allocation under a nonexistent passwd-derived root, then an injected supervisor
+boundary refuses before native work. Actual help/capabilities/inspection paths
+are separately checked for nonmutation. Discovery/parser/host boundaries are
+explicitly synthetic.
+
+`test_isolated_lifecycle_peer_processes` is **authored and statically inspected,
+not executed by the developer**. Tester-owned selectors cover:
+
+- Two ordinary V1 process peers progressing disjointly while an initial
+  synthetic V2 claim stays retained, without campaign-lifetime/global-idle locks.
+- A real V2 pending HEAD publication held under ALLOC. V1 must become an actual
+  kernel `/proc/locks` waiter before the barrier releases the writer, then
+  allocate exactly once with discovery only after acquisition. No caller retries
+  or elapsed-time-only blocking assertion is used.
+- 80 real retained lease directories read in a child with `RLIMIT_NOFILE=64`.
+  This limit applies to that test child only, never V1 contention or production
+  capacity policy.
+- Independent real FIFO reader refusal within a bounded child process, without
+  flag mocks or potentially hung helper threads.
+
+All process cleanup is registered before start; explicit release barriers,
+bounded joins and exact child exit-status checks cover assertion failure.
+These unrun fixtures do not qualify native execution, TUI integration,
+cross-root exclusion or a complete process/guardian interruption matrix.
+
+### Actor-independent native denial retention correction
+
+Historical instance-level correction; superseded by the shared-authority
+contract and final-source verification below. Its old results do not qualify
+the current source, and its selector spelling below reflects the owner-only API.
+
+The security workflow correction is tested with real bound adapters and claims,
+not only calls on unbound `None` receivers or mocked subprocess traps.
+`test_isolated_lifecycle_native_retention` checks twelve owned entry variants:
+adapter/backend `provision(None)`, `publish_cold_media(None)`, method/function
+cold-media preflight, backend tool dispatch, native worker probe/command and
+guest control with no actor, owned inspection-scope check/probe, and explicitly
+composite-bound ordinary launch with no actor. For each, the production guard remains enabled:
+
+- Before a claim, refusal leaves the complete private file inventory unchanged
+  and subsequent component reservation/settlement still succeeds.
+- After a claim, a durable native-refusal fence prevents `settle("passed")`,
+  cleaned/success evidence and independent allocator availability.
+- The same checks inside an already live RES scope do not reacquire the actor's
+  lifetime locks or leak a resource context.
+
+Other pure cases cover negative-fence publication failure, busy/replaced
+resource locks, replaced slot inodes, incorrect supplied actor identity,
+unchanged cleaned-but-uncommitted receipts that cannot finalize after denial,
+and refusal to borrow a foreign adapter's live resource boundary while its
+unrelated generation still completes. Publication/locking failure invalidates
+the bound adapter rather than permitting positive cleanup fallback. These are
+in-process failure observations, not crash/restart or inter-process proof.
+
+With the existing Current controller (Python 3.12.16, Ruff 0.17.6), the exact
+focused command below passed **17 tests in 14.569s**. Matrix iterations are
+subtests, not additional independently counted tests:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode \
+  PYTHONPATH="$PWD/scripts:$PWD/tests" .venv/ansible-current/bin/python -B -m unittest -v \
+  test_isolated_lifecycle_native_retention test_isolated_lifecycle_native_boundary \
+  test_isolated_allocator_compat.ComponentTests.test_native_launch_refusal_after_claim_is_a_permanent_negative_fence \
+  test_isolated_allocator_compat.ComponentTests.test_native_inspection_refusal_after_claim_also_retains_before_cleanup \
+  test_isolated_allocator_compat.ComponentTests.test_compatibility_callback_api_cannot_bypass_canonical_native_boundary \
+  test_isolated_allocator_compat.ComponentTests.test_reserve_real_claim_lease_workspace_and_v1_disjoint_then_positive_commit \
+  test_isolated_allocator_compat.ComponentTests.test_missing_commit_after_cleaned_head_retains_then_original_owner_finalization \
+  test_isolated_allocator_compat.ComponentTests.test_synthetic_ordinary_public_result_sequence_preserves_failure_and_releases \
+  test_isolated_allocator_compat.ComponentTests.test_synthetic_ordinary_closure_without_immutable_result_retains_before_retirement
+```
+
+Independent focused review/security approval is still required. The four
+tester-owned process selectors above remain **unrun**. No full suite, guardian,
+VM, native tool, SSH/RHSM, environment installation or native/default/cross-root
+activation is qualified by this correction.
+
+### Shared claim authority and completed-publication linearization
+
+Previous frozen-packet evidence; the four-blocker correction and final-source
+selector results below supersede its 34-test qualification.
+
+The [continuous original-owner contract](docs/lifecycle-component.md) supersedes
+all earlier promises of post-owner-loss **uncommitted** finalization. A serialized
+owner/session binding is not a permit. Completed independently valid publication
+wins before the later memory cache assignment; no new completed marker exists.
+Independent readers observe complete present evidence, never acknowledge a
+failed barrier or repair pending publication. Only the original owner can
+acknowledge unchanged complete evidence with one pinned-directory resync.
+
+Final-source focused verification: **34 pure tests passed in 24.830s** using
+the existing Current controller. Earlier intermediate/partial results are not
+qualification. Native guards remained enabled; subprocess/fork/exec traps in
+the component fixtures remained active. Exact command:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode \
+  PYTHONPATH="$PWD/scripts:$PWD/tests" .venv/ansible-current/bin/python -B -m unittest -v \
+  test_isolated_lifecycle_claim_authority.SharedAuthorityTests \
+  test_isolated_lifecycle_native_retention.BoundNativeRetentionTests \
+  test_isolated_lifecycle_native_boundary \
+  test_isolated_allocator_compat.ComponentTests.test_reserve_real_claim_lease_workspace_and_v1_disjoint_then_positive_commit \
+  test_isolated_allocator_compat.ComponentTests.test_missing_commit_after_cleaned_head_retains_then_original_owner_finalization \
+  test_isolated_allocator_compat.ComponentTests.test_claim_durable_before_workspace_failure_and_not_rolled_back \
+  test_isolated_allocator_compat.ComponentTests.test_synthetic_ordinary_public_result_sequence_preserves_failure_and_releases \
+  test_isolated_allocator_compat.ComponentTests.test_synthetic_ordinary_closure_without_immutable_result_retains_before_retirement \
+  test_isolated_allocator_compat.ComponentTests.test_native_launch_refusal_after_claim_is_a_permanent_negative_fence \
+  test_isolated_allocator_compat.ComponentTests.test_native_inspection_refusal_after_claim_also_retains_before_cleanup \
+  test_isolated_allocator_compat.ComponentTests.test_compatibility_callback_api_cannot_bypass_canonical_native_boundary \
+  test_isolated_lifecycle_review_fixes.DescriptorReviewTests \
+  test_isolated_allocator_compat.AllocatorCompatibilityTests.test_passwd_nonexistent_default_root_first_and_second_allocation \
+  test_isolated_allocator_compat.AllocatorCompatibilityTests.test_authority_root_and_original_allocator_inode_are_bound \
+  test_isolated_allocator_compat.AllocatorCompatibilityTests.test_shared_selector_retains_historical_three_pool_order
+```
+
+Authority coverage (matrix iterations are subtests, not extra test counts):
+
+| Boundary | Required authority / evidence | Focused coverage |
+|---|---|---|
+| Reserve and workspace exposure | Original process/session capability, registry membership, per-binding gate -> ALLOC; durable owner binding and exact claim bind first | Preconstructed A/B; ambiguous claim, HEAD and bind failures; workspace failure retains; no retry |
+| Native denial | Independent exact-claim gate; complete disk proof first; otherwise irreversible shared denial before negative write | Twelve entry variants before/after claim and inside RES; B refusal inside A's RES; failure before first marker; later C; actor/slot/lock substitutions |
+| Metadata/workspace retirement and release preparation | Original live non-denied gate held through mutation/publication; callback checkpoints | Reentrant denial blocks retirement; missing result blocks retirement; failed immutable result preserved |
+| Cleaned receipt and direct finalize/reconcile | Original live gate for uncommitted mutations; independent full exact proof for completed reads | Missing registry cannot adopt; direct public finalize refuses; reconcile remains nonconsumable and nonmutating |
+| Terminal publication / acknowledgment | One bounded queued-negative event; no positive reentrancy; independent disk proof before cache marking | Complete publication then refusal before memory mark; denial before publication; pending marker preserved after queued refusal; exception after successful final fsync; failed/successful resync, including reentrant refusal during acknowledgment |
+| Availability / inventory | Full backend-free proof; no cross-claim gate acquisition or live-permit reconstruction | Completed proof readable with registry absent; old completed refusal does not poison reused subnet; unrelated generation in the **same root** completes |
+| Ordinary compatibility | Existing V1 allocator and mandatory retained authority; no native/default/TUI activation | First/second default-root V1 allocation, original allocator inode binding, historical subnet order, bounded retained-lease FD use |
+
+Cheap static commands (12 affected Python files; no dependencies installed):
+
+```bash
+.venv/ansible-current/bin/ruff check --isolated --select E9,F \
+  scripts/isolated_runs/lifecycle_claim_authority.py \
+  scripts/isolated_runs/lifecycle_{kvm,lease_commit,molecule_metadata,reservations,runtime,store}.py \
+  tests/test_isolated_lifecycle_{claim_authority,native_retention,peer_processes}.py \
+  tests/fixture_allocator.py tests/test_isolated_allocator_compat.py
+.venv/ansible-current/bin/ruff format --check --isolated \
+  scripts/isolated_runs/lifecycle_claim_authority.py \
+  scripts/isolated_runs/lifecycle_{kvm,lease_commit,molecule_metadata,reservations,runtime,store}.py \
+  tests/test_isolated_lifecycle_{claim_authority,native_retention,peer_processes}.py \
+  tests/fixture_allocator.py tests/test_isolated_allocator_compat.py
+git diff --check
+git diff --cached --check
+env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML gitleaks git --staged --redact --no-banner
+sha256sum versions.yml environments/*/requirements.txt
+```
+
+Static results: Ruff E9/F passed; format check passed for all 12 affected Python
+files; `git diff --check` and `git diff --cached --check` passed.
+`gitleaks git --staged --redact --no-banner` (with both Gitleaks configuration
+environment overrides unset as shown above) reported **no leaks found**.
+The exact packet syntax/artifact audit below
+passed for **46 Python files / 49 regular `0644` task files**, without execution
+or bytecode output, and found no local-data/private-key/token-pattern candidates:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 .venv/ansible-current/bin/python -B - <<'PY'
+import ast
+from pathlib import Path
+import re
+import stat
+import subprocess
+names = set(filter(None, (subprocess.check_output(['git', 'diff', '--name-only', 'HEAD', '-z']).decode() + subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard', '-z']).decode()).split('\0')))
+count = 0
+for name in sorted(names):
+    path = Path(name)
+    info = path.lstat()
+    assert stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o644, name
+    text = path.read_text()
+    if name.endswith('.py'):
+        ast.parse(text, filename=name, feature_version=(3, 9))
+        compile(text, name, 'exec')
+        count += 1
+    for pattern in (r'/home/[A-Za-z0-9_-]+(?:/|\b)', r'/Users/[A-Za-z0-9_-]+(?:/|\b)', r'-----BEGIN (?:OPENSSH|RSA|EC|DSA) PRIVATE KEY-----', r'gh[pousr]_[A-Za-z0-9]{20,}', r'AKIA[A-Z0-9]{16}'):
+        assert re.search(pattern, text) is None, f'Sensitive/local-data candidate: {name}'
+print(f'PASS: {count} Python files AST (3.9 grammar) + current compile; {len(names)} task files regular 0644 and local-data pattern review clean')
+PY
+```
+
+Protected dependency SHA-256 values were verified unchanged:
+
+```text
+versions.yml: a491c44bc1ef912d429306e1400d6373dadf06fb66cc99af2731f9ae1eb96bf8
+Current requirements: 4e5bbf45730dc4a9d73d3599acb73f1b5bef35b5d3b91ec5ee4bc0955a6f3ea0
+Minimum requirements: 3ff70e6f1cc087726eaeea50624959c648d0bccee8c7e996361bdb042f250a10
+Next requirements: 67abe971e6b1303641fd21fd27d00a1eea6b75aa398b0bff93ec327ae014627d
+```
+
+**AUTHORED, UNRUN:** all four existing `PeerProcessTests` selectors and the new
+`OriginalOwnerProcesses.test_fork_and_fresh_process_cannot_recover_uncommitted_original_permit`
+(fork and spawn modes). Cleanup is registered before child start. Existing raw
+orphan-claim fixtures now include synthetic owner **binding data only**, not
+recreated permits. The new child may not adopt an existing uncommitted claim or
+mutate a foreign owner's authority; its refused call is not trusted denial IPC.
+No process fixture, multiprocessing, guardian, full suite, VM, SSH/RHSM, native
+tool, installation or environment change ran. Focused independent review/security
+approval and tester-owned process verification remain pending.
+
+### Four-blocker focused correction
+
+Against frozen staged tree `36b43fd7b6aba99bba4f9104b462d399625d2831`
+(staged SHA-256 `8dba82224fe7838ce89b91f7ddf90bfa6a06b619964a65df9f9b36dbd5e81ff2`),
+the final corrected source passed **35 cheap pure tests in 27.656s**. These
+selectors are deliberately reverified because they cover the changed authority,
+publication, FD and never-created paths; this is not a full-suite or process pass.
+The exact command was:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode \
+  PYTHONPATH="$PWD/scripts:$PWD/tests" .venv/ansible-current/bin/python -B -m unittest -v \
+  test_isolated_lifecycle_claim_authority.SharedAuthorityTests \
+  test_isolated_lifecycle_claim_authority.AllocatorFdTests \
+  test_isolated_lifecycle_native_retention.BoundNativeRetentionTests \
+  test_isolated_lifecycle_native_boundary \
+  test_isolated_allocator_compat.ComponentTests.test_reserve_real_claim_lease_workspace_and_v1_disjoint_then_positive_commit \
+  test_isolated_allocator_compat.ComponentTests.test_missing_commit_after_cleaned_head_retains_then_original_owner_finalization \
+  test_isolated_allocator_compat.ComponentTests.test_claim_durable_before_workspace_failure_and_not_rolled_back \
+  test_isolated_allocator_compat.ComponentTests.test_synthetic_ordinary_public_result_sequence_preserves_failure_and_releases \
+  test_isolated_allocator_compat.ComponentTests.test_synthetic_ordinary_closure_without_immutable_result_retains_before_retirement \
+  test_isolated_lifecycle_review_fixes.DescriptorReviewTests \
+  test_isolated_allocator_compat.AllocatorCompatibilityTests.test_v1_authority_contention_policy_is_blocking_and_v2_is_nonblocking \
+  test_isolated_allocator_compat.AllocatorCompatibilityTests.test_authority_root_and_original_allocator_inode_are_bound
+```
+
+| Blocker | Final-source pure regression evidence |
+|---|---|
+| Tri-state resolution | Queued refusal plus final-fsync and resync failure stays UNCERTAIN, never DENIED/fenced; complete-present recognition read/resync errors stay uncertain; later unchanged-proof resync completes. Proven incomplete pending publication still permits denial, and existing denial is irreversible. |
+| Inherited ALLOC descriptors | Child-hook simulation closes only tracked component FDs, performs no flock/unlock, invalidates scope lifetime, and leaves a reused FD number and unrelated sentinel open on scope unwind. Bounded descriptor and original-lock/V1 blocking-policy checks remain. |
+| Premature public completion | Final-fsync callback observes complete bytes only through the internal verifier; public availability is false and direct finalize refuses. Forced barrier/resync failure does not release; later successful acknowledgment and independent completed reads still work. |
+| Never-created allocator | Grant without reserve and fixed preclaim refusal settle without a lease/workspace, preserve honest outcome and support repeated finalization. Missing-after-created is retained, not reclassified unused. |
+
+Static commands for the **six changed Python files**:
+
+```bash
+.venv/ansible-current/bin/ruff check --isolated --select E9,F \
+  scripts/isolated_runs/lifecycle_{claim_authority,kvm,lease_commit,reservations}.py \
+  tests/test_isolated_lifecycle_{claim_authority,peer_processes}.py
+.venv/ansible-current/bin/ruff format --check --isolated \
+  scripts/isolated_runs/lifecycle_{claim_authority,kvm,lease_commit,reservations}.py \
+  tests/test_isolated_lifecycle_{claim_authority,peer_processes}.py
+git diff --check
+git diff --cached --check
+env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML gitleaks git --staged --redact --no-banner
+sha256sum versions.yml environments/*/requirements.txt
+```
+
+The same exact packet AST/current-compile, regular-0644 and local-data pattern
+audit shown above is used; source closure remains 46 Python / 49 task files.
+Final static results: Ruff E9/F passed; all six changed Python files passed
+format checking; all 46 Python files passed 3.9-grammar AST/current compilation;
+all 49 task files were regular `0644` with no local-data pattern candidates.
+Both diff checks passed, and the staged Gitleaks scan reported **no leaks found**.
+No native guard or worker-closure/result proof is weakened. Protected dependency
+hashes remain the four values recorded above.
+
+**Six process selectors AUTHORED, UNRUN:** the four `PeerProcessTests` selectors,
+`OriginalOwnerProcesses.test_fork_and_fresh_process_cannot_recover_uncommitted_original_permit`,
+and the new
+`ForkAllocatorFdTests.test_forked_child_cannot_keep_or_unlock_parent_allocator_lock`.
+The latter keeps a forked child alive while an independent contender verifies
+that the original lock inode stays locked until the parent releases it, then
+becomes acquirable without child exit. All owned children have bounded cleanup
+registered before start. Developers did **not** run fork, multiprocessing,
+guardians, full suites, native tools, VM, SSH/RHSM, installs or environment changes.
+Focused reviewer/security gates and tester-owned process execution remain pending.
+
+### Factory exclusive-creation FD correction
+
+The final remaining factory-FD correction is scoped against tree
+`24707f63c27767e0a4bbd4950f531f29a776a197` / staged SHA-256
+`9e73ca692154a4eb0e7ee4b37c1da0ae7be223af3ec71b07c42a11d003058091`.
+It does not change the already reviewed tri-state, terminal public veto,
+never-created proof or constructor/join/gate lifetime contracts. The original
+factory `O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC|O_NOFOLLOW` open is now registered
+through the same fork-safe lifetime, without a second open/adoption or acquired
+lock replacement. Child handling remains close-only, never `LOCK_UN`.
+
+**Final affected pure verification: 7 tests passed in 0.505s.** The previous
+35-test run is historical evidence for the preceding correction, not a repeat
+on this source. Exact minimal affected command:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode \
+  PYTHONPATH="$PWD/scripts:$PWD/tests" .venv/ansible-current/bin/python -B -m unittest -v \
+  test_isolated_lifecycle_claim_authority.AllocatorFdTests \
+  test_isolated_allocator_compat.AllocatorCompatibilityTests.test_factory_holds_common_lock_before_first_authority_publication \
+  test_isolated_allocator_compat.AllocatorCompatibilityTests.test_factory_raced_v1_entry_retains_partial_root_not_repaired \
+  test_isolated_allocator_compat.AllocatorCompatibilityTests.test_existing_legacy_stays_unenrolled_and_factory_refuses \
+  test_isolated_lifecycle_review_fixes.DescriptorReviewTests
+```
+
+Pure instrumentation verifies the exact exclusive open flags/mode, registration
+of the same FD across both factory publications, a single flock on that FD,
+and lifetime cleanup on success and exceptions after genesis/HEAD publication.
+Synthetic child-hook/FD-reuse coverage verifies invalidation, no unlock, no
+stale close on factory unwind, and no subsequent HEAD publication in that child
+scope. Existing factory lock-before-publication, V1 race, existing-root refusal
+and bounded-descriptor controls remain asserted.
+
+Static commands for the **four affected Python files**:
+
+```bash
+.venv/ansible-current/bin/ruff check --isolated --select E9,F \
+  scripts/isolated_runs/lifecycle_{claim_authority,reservations}.py \
+  tests/test_isolated_lifecycle_{claim_authority,peer_processes}.py
+.venv/ansible-current/bin/ruff format --check --isolated \
+  scripts/isolated_runs/lifecycle_{claim_authority,reservations}.py \
+  tests/test_isolated_lifecycle_{claim_authority,peer_processes}.py
+git diff --check
+git diff --cached --check
+env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML gitleaks git --staged --redact --no-banner
+sha256sum versions.yml environments/*/requirements.txt
+```
+
+The exact packet AST/current-compile, regular-0644 and local-data pattern audit
+above applies unchanged: 46 Python / 49 task files, with no new source file.
+Results: Ruff E9/F and four-file format checks passed; all 46 Python files
+passed AST/current compile; all 49 task files passed regular-0644/local-data
+checks. Both diff checks passed; staged Gitleaks found no leaks. The four
+protected dependency hashes remained unchanged.
+
+The same **six process selectors remain AUTHORED, UNRUN**, all in
+`test_isolated_lifecycle_peer_processes`:
+
+- `PeerProcessTests.test_retained_v2_claim_does_not_require_global_idle_for_v1_peers`
+- `PeerProcessTests.test_v1_is_a_kernel_waiter_during_pending_v2_head_then_progresses_once`
+- `PeerProcessTests.test_retained_lease_directories_exceed_reduced_descriptor_limit`
+- `PeerProcessTests.test_real_fifo_readers_refuse_in_bounded_independent_process`
+- `OriginalOwnerProcesses.test_fork_and_fresh_process_cannot_recover_uncommitted_original_permit`
+- `ForkAllocatorFdTests.test_forked_child_cannot_keep_or_unlock_parent_allocator_lock`
+
+The last selector now has **existing-lock and factory-held subtests**, not an
+additional process-test method. At completed HEAD publication but before factory
+return, the factory subtest forks the surviving child and positively verifies an
+independent contender is busy. After the parent returns/releases, an independent
+contender must acquire that same original lock inode while the child remains
+alive. Events and actual lock outcomes, not elapsed timing alone, are evidence;
+cleanup is registered before every child start. No process/fork, full-suite,
+native, VM, SSH/RHSM, install or environment execution was performed by developers.
+Focused reviewer/Linux verification of this gap and security review of the full
+new claim-fix delta remain pending; this evidence does not substitute for them.
+
+### Initial-publication capability revocation correction
+
+This focused security correction uses frozen tree
+`47052ada07499642f08920a6d5a1605361b483f8` / staged SHA-256
+`0b5e42d3bf0397211dae3a511f8cb35919542e35cda83c9af103cb8b812b8499`
+as its baseline. **Final source: 9 targeted pure tests passed in 13.003s**.
+The exact command was:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode \
+  PYTHONPATH="$PWD/scripts:$PWD/tests" .venv/ansible-current/bin/python -B -m unittest -v \
+  test_isolated_lifecycle_claim_authority.InitialPublicationRevocationTests \
+  test_isolated_lifecycle_claim_authority.SharedAuthorityTests.test_ambiguous_claim_head_and_binding_failures_never_retry \
+  test_isolated_lifecycle_claim_authority.SharedAuthorityTests.test_preconstructed_peers_and_later_peer_share_denial_before_first_write \
+  test_isolated_lifecycle_claim_authority.SharedAuthorityTests.test_queued_refusal_barrier_and_resync_failure_are_unknown_not_denied \
+  test_isolated_lifecycle_claim_authority.SharedAuthorityTests.test_complete_present_recognition_read_or_resync_error_never_denies \
+  test_isolated_lifecycle_claim_authority.SharedAuthorityTests.test_never_created_after_grant_or_preclaim_refusal_and_repeated_finalize \
+  test_isolated_lifecycle_claim_authority.SharedAuthorityTests.test_completed_commit_readable_without_owner_and_late_denial_is_inert \
+  test_isolated_lifecycle_native_retention.BoundNativeRetentionTests.test_all_bound_entries_before_claim_refuse_without_mutation_or_poison \
+  test_isolated_allocator_compat.ComponentTests.test_reserve_real_claim_lease_workspace_and_v1_disjoint_then_positive_commit
+```
+
+The new regression has three subtests: durable pending claim, immutable claim
+before HEAD, and real immutable claim + HEAD before binding. In each, B's native
+entry is invoked reentrantly and its refusal is **caught**; the callback returns
+normally so A really attempts to resume publication/binding. UNKNOWN revokes
+the initial pending token, but stays UNCERTAIN (no forced denial/fence).
+Checkpoints and bind cannot promote that interrupted operation to CLAIMED.
+No workspace, lease generation, positive settlement or commit is exposed;
+A/B/preconstructed C and later C cannot retry. A fresh registry cannot adopt
+the complete claim or partial authority, and file inventories remain unchanged
+through attempted settlement/reconstruction. Native guards and tool traps stay
+enabled. No fake live permit or serialized-token reconstruction is used.
+
+The live pending token, not UNCERTAIN state alone, distinguishes uninterrupted
+initial publication from external uncertainty. A single shared transition now
+revokes that token at all external uncertainty sites, while preserving DENIED
+irreversibility and the distinct original-owner terminal acknowledgment path.
+Affected selectors reverify normal reservation, nonmutating preclaim refusal,
+never-created settlement, UNKNOWN terminal failures/resync and independently
+readable completed evidence. Prior broader counts are not rerun qualification.
+
+Static commands for the **four affected Python files**:
+
+```bash
+.venv/ansible-current/bin/ruff check --isolated --select E9,F \
+  scripts/isolated_runs/lifecycle_{claim_authority,kvm,lease_commit}.py \
+  tests/test_isolated_lifecycle_claim_authority.py
+.venv/ansible-current/bin/ruff format --check --isolated \
+  scripts/isolated_runs/lifecycle_{claim_authority,kvm,lease_commit}.py \
+  tests/test_isolated_lifecycle_claim_authority.py
+git diff --check
+git diff --cached --check
+env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML gitleaks git --staged --redact --no-banner
+sha256sum versions.yml environments/*/requirements.txt
+```
+
+The exact packet AST/current-compile, regular-0644 and local-data pattern audit
+above is unchanged (46 Python / 49 task files; no new file).
+Final static results: Ruff E9/F and four-file format checks passed; all 46
+Python files passed AST/current compilation; all 49 task files passed
+regular-0644/local-data checks. Both diff checks passed, staged Gitleaks found
+no leaks, and all four protected dependency hashes remained unchanged.
+
+At this developer cutpoint, the six process selectors were unchanged,
+**AUTHORED AND UNRUN**, including the existing/factory subtests of the child-alive
+allocator test. Pure registry-loss checks covered this finding without adding
+or executing a process fixture. No actual fork/multiprocessing, full suite,
+native/runtime activation, VM, SSH/RHSM, installation or environment change ran
+in that developer check. Subsequent code/security review and scoped tester
+acceptance are recorded in the latest summary above; that does not alter this
+historical execution boundary.
+
+## Opt-in RHSM bootstrap (unit/static qualification only)
+
+The new [RHSM contract](docs/rhsm-bootstrap.md) is not native runtime
+qualification. `tests/test_isolated_rhsm.py` uses private dummy canaries and
+mocked native/SSH/RHSM/network boundaries. It covers finite environment guards,
+private FD-based provider validation, duplicate keys, permissions/links,
+redaction, pinned guest bindings, D-Bus options/stop for EL9 versus EL10,
+content scope, foreign identities, uncertain acknowledgement reconciliation,
+sealed failure and authoritative cleanup/pending retention.
+Run only the focused unit module in an existing approved environment:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode \
+  python -m unittest discover -s tests -p 'test_isolated_rhsm*.py' -v
+```
+
+The focused set also includes actual private-filesystem temp-placement tests
+(`test_isolated_rhsm_temp.py`) and cheap in-process assembly tests
+(`test_isolated_rhsm_integration.py`). The latter exercise real
+`context.main`/resolution, direct spawn gate and worker dispatch, supervised
+admission/session policy, registration intent/ledger writes and authoritative
+guest/network cleanup. Only the installed configuration bridge, native
+process/session observations, SSH responses and libvirt/kernel commands are
+simulated; private Store/Storage files, locks, pipe I/O and cleanup are real.
+They prove no new RHSM allocation, alias rejection before parser/persistence,
+sealed failure/Stop behavior, exact consumer cleanup after disable, and
+pending metadata surviving both direct and supervised guest deletion.
+Synthetic command diagnostics cover every allowlisted command/failure pair,
+both timeout paths, subprocess reaping, unchanged successful output, and private
+exception/output/URL sentinels. Pipe-based controller tests retain each new code
+and legacy `guest-command`, while rejecting credential-bearing invented reasons.
+Direct and supervised assembly tests verify manifest-to-CLI propagation,
+cleanup after content failure, and pending unregister diagnostics after VM
+deletion. These tests do not identify the cause of earlier native failures.
+`test_isolated_rhsm_repos.py` adds synthetic exact upstream repository reports,
+unknown/conflicting text, unrequested IDs, partial multi-enable success,
+zero-exit nonclassification, private canaries in both streams, simultaneously
+ready stream events, combined 64-KiB boundaries, deadline and reaping checks.
+The controller's independent exact vocabulary retains all 19 legacy and 28
+command-failure reasons and adds only two repos-enable reports; invented
+entitlement reasons are rejected. Both new reports also pass through sealed
+manifest/CLI assembly tests with authoritative cleanup preserved.
+Private-filesystem provider cases also prove canonical excluded paths and their
+Linux `//...` / `..` aliases refuse before any file open, while a valid provider
+outside the exclusion still works. Host-private-key placement applies the same
+alias refusal before key generation.
+`test_isolated_rhsm_preflight.py` tests the standalone, fixed-response metadata
+probe with actual private files/directories and traps forbidding credential
+contents, writes, Store initialization/allocation, resolver/config bridge,
+subprocesses and sockets. It covers passwd-home versus `$HOME`, non-Git helper
+containment, canonical exclusion aliases, prospective missing suffixes,
+inaccessible/loop/dangling cases, unsafe existing metadata, FIFOs/symlinks,
+real/effective UID mismatch, and malformed-argument/error redaction. OS NSS is
+mocked; these tests do not claim that a deployment's configured NSS is offline.
+They do **not** qualify actual OS ancestry, SSH cryptographic host verification,
+libvirt/image operations, remote D-Bus/CDN behavior, guest logs or signal
+termination. Reuse unchanged previously passing admission/lifecycle closures;
+do not rerun the full suite merely for this scoped correction.
+
+Separately authorized tester runtime must cover image-backed genuine RHEL 9/10,
+actual pinned SSH host-key mismatch rejection, prerequisite failures,
+registration/idempotence, package visibility, cooperative Stop and direct
+destroy, lost acknowledgement/unreachable cleanup, and private canary absence
+across process arguments/environments, configuration, manifests, diagnostics
+and logs. No real credentials, registration, VM creation or resource-heavy
+tests are authorized by unit/static implementation review.
+
+## Bounded V1 cooperative-stop gate observation
+
+Only the create checkpoint reader may discard an otherwise private regular
+gate descriptor whose link count has become zero during atomic closure. It
+opens at most one different, currently named replacement, requiring the same
+run generation, strict metadata, stable named/descriptor identity, and a
+**closed** state. It never uses the unlinked contents or accepts a replacement
+open gate. The strict authorization/cleanup gate reader and lock order are
+unchanged; no new settlement or cleanup authority is introduced.
+
+`test_isolated_checkpoint_gate` uses private real files and a module-local OS
+proxy to force this interleaving, including FIFO, hardlink, mode, generation,
+open-replacement and second-replacement refusal. Positive ownership/mode/link
+observations are real. Foreign-UID and contradictory same-inode negative
+observations are explicitly synthetic (no global OS or UID patch).
+`test_isolated_create_stop` also exercises the actual CLI stopped-create seal
+through this production checkpoint and verifies subsequent admission refusal.
+These are focused regressions, not native backend or general interruption-safe
+cleanup qualification. Prior uncaptured failures are not retroactively
+attributed to this interleaving.
+
+Use the existing pinned controller's Python with this checkout's `scripts`
+and `tests` on `PYTHONPATH`, without activating or installing the checkout:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode \
+  PYTHONPATH="$PWD/scripts:$PWD/tests" /path/to/approved/controller/bin/python \
+  -m unittest -v test_isolated_checkpoint_gate test_isolated_create_stop \
+  test_isolated_admission test_isolated_cooperative_stop
+```
+
+## Cache-owned private-overlay power checks
+
+### Native campaign 394 regression and correction boundary
+
+The 2026-12-02 native campaign exposed a helper regression in the pending
+cache-power patch: `kvm-rocky9-hard-patroni-failure` on `ansible-current`
+failed its first `guest-stop` with `Cache-owned control base binding changed`
+(`selected_domain`, selected guest index 0). This was the helper's incorrect
+source-shape assumption, not incorrect user bindings. The original normalized
+auto/ISO platform has `install_source` and `_base_binding`, **not** `image_path`;
+the backend adds the latter only to its local provisioning copy. The original
+unit fixture invented that field and missed the native shape. The pre-correction
+pending `guest_control.py` SHA-256 was
+`be4745e28955863e58a33995dd0534cf77afbde8a21cb9aa0b608e4672fcf0ea`.
+
+The attempted subsequent start was refused by the incomplete-mutation barrier.
+This failure does not establish VM absence, authorize recovery, or justify
+retroactive intent completion or frozen-source changes. The campaign's retained
+resources were subsequently removed through separate administrator cleanup
+(three VMs and their network), with an operator admission waiver. That was not
+ordinary successful supervisor cleanup: its original unsealed intent remains
+unchanged. This correction was not applied to its frozen execution snapshot.
+
+The same campaign's `kvm-rocky9-etcd-tls-member` cells on `ansible-current`
+and `ansible-next` passed their native sequences. Those are scoped TLS results,
+not hard-power qualification. The other fifteen campaign cells are reported
+`NOT_RUN`, not passes. The previously reported 956-test aggregate pass and
+static review were insufficient to catch this native helper regression.
+
+The corrected fixtures now use real `validate_platforms(..., cache_mode="auto")`
+output without adding `image_path`. A synthetic published cache and the real
+warm `Backend.cached_platform` conversion prove that the original stays
+unchanged while the provisioning copy gets the verified image. Power authority
+comes from the canonical base returned by `verify_bound_image`, with label
+advancement disabled, not from trusting a guest-provided path. Explicit-image
+paths remain exact; contradictory source kinds and substituted bindings,
+paths, inodes or formats refuse before RPC.
+
+Campaign 394 remains a **native failure**. The corrected helper was qualified
+on fresh generations as described below, not by relabelling that failed run.
+The exact historical caller/provenance of campaign 386's earlier image-chain
+failure remains unproved; this change does not retrospectively attribute its
+phase or cause. That older quarantined generation was not touched.
+
+### Final corrected-source qualification — 2026-12-02
+
+Focused implementation review and security gates passed. The tester's approved
+`ansible-current` aggregate passed with **961 tests, two explicit opt-in skips,
+zero failures/errors**, and exit status 0. Unit-test discovery took 27.155s;
+the complete validation command took 106.23s elapsed. Versions were Python
+3.12.16, ansible-core 2.20.8 and Molecule 26.8.0. Both skips required the explicit
+installed-controller opt-in; they are not reported as executed passes.
+The reproducible command from the repository root was:
+
+```bash
+source .venv/ansible-current/bin/activate
+umask 022
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/tmp/opencode timeout --signal=TERM --kill-after=15s 600s \
+  env -u IDARSI_TEST_KVM_INSTALL_SOURCE_ROCKY10 \
+      -u IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA44 \
+      -u IDARSI_TEST_KVM_INSTALL_SOURCE_FEDORA45 make validate
+```
+
+Qualification assessed base commit
+`56ba796e33a647ad8676365ed5196257a628ffd6` plus the six-file pending helper
+change, whose pre-documentation-update diff SHA-256 was
+`d5612aecacf0abeef9151fca641250cd044fe1be590d033f4bcfa41e6843a418`.
+The corrected `scripts/isolated_runs/guest_control.py` SHA-256 was
+`eb01cf0131cf32298828021d29448ab368eedbee19de19fe6f684599bd6d7941`.
+The final qualification record confirmed source files unchanged. This
+documentation-only result update changes the assessed diff's documentation,
+not any of the four implementation/test files; the digest is not a claim
+about a subsequent clean commit or rewritten frozen execution profile.
+
+Fresh native `kvm-rocky9-hard-patroni-failure` campaigns **395**
+(`ansible-current`) and **396** (`ansible-next`, ansible-core 2.21.3) passed
+with the corrected helper, before the later PostgreSQL role identity changes.
+Campaign **406** repeated the hard-power scenario successfully against the
+final PostgreSQL role source on `ansible-current`. These runs exercised
+owned abrupt stop/start of the same domain UUID, failover, rejoin and SQL
+continuity, followed by authoritative ordinary cleanup.
+
+The final six-cell PostgreSQL consumer series completed **6/6 passed**:
+
+| Campaigns | Scenario | Approved lanes |
+|---|---|---|
+| 401, 402 | `kvm-rocky9-patroni-membership` | current, next |
+| 403, 404 | `kvm-rocky9-patroni-failover` | current, next |
+| 405 | `kvm-rocky9-etcd-tls-member` | current |
+| 406 | `kvm-rocky9-hard-patroni-failure` | current |
+
+All six recorded successful verification, zero-change host idempotence,
+confirmed persistence and cleanup state `cleaned`. Final qualification recorded
+admission unblocked with zero admission operations and the native series
+complete. These observations qualify the new eligible cache-owned power guard
+and these consumer scenarios, not a full OS/controller matrix, RHEL/Fedora
+source assets, other protocols or new recovery authority.
+
+A retained lease or reservation indicates unresolved lifecycle/cleanup state,
+not necessarily an active job. Determine that state through supported,
+ownership-aware procedures; absence of a worker alone does not prove VM or
+network absence. This helper adds no blanket force-release, retroactive seal,
+adoption or cancellation-barrier mechanism.
+
+### Focused checks
+
+With the existing approved `.venv/ansible-current` controller:
+
+```bash
+TMPDIR=/tmp/opencode .venv/ansible-current/bin/python -B -m unittest discover -s tests -p 'test_isolated_cache_power.py' -v
+```
+
+These are private synthetic fixtures and mocked RPCs, not native KVM evidence.
+The regression first forces the old strict pending-source path and observes a
+refusal from an unrelated missing historical source, then proves eligible
+cache-owned stop/start without resolving that source or changing its manifest
+bytes. Recorded path/inode collisions after a stale member still refuse.
+Selected chain drift, missing/contradictory publication, hardlinks, substituted
+overlays, generation/instance/binding drift, foreign explicit references and
+unsupported graphs refuse before the power RPC. Real cache fixtures exercise
+mutable images, fingerprint drift, wrong labels and non-standalone bases;
+verification delegates with label advancement disabled and no label repair.
+Legacy/import/copied protocols do not gain the cache-only policy. Existing
+legacy stale-chain, copied-image, cleanup and deletion tests remain unchanged.
+
+Finite refusal context is tested without disclosing synthetic private path or
+exception payloads. Timeout/postcheck and intent-sealing coverage remains in
+`test_isolated_guest_control.py`. No test in this change authorizes old-resource
+adoption, quarantine cleanup or historical source-profile hash refresh.
+The review/security, aggregate and fresh native results above are separate
+from these developer-focused synthetic checks. No old generation is
+reclassified as new eligible ownership.
+
 ## Portable operator settlement fixtures
 
 `tests/test_isolated_operator_tail.py` uses `tempfile.TemporaryDirectory()`:

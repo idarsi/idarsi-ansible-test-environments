@@ -77,7 +77,7 @@ def binding(data: dict, args: argparse.Namespace) -> None:
         or operations[0].get("action") != "create"
         # A cooperative stopped seal permits cleanup, not guest readiness.
         or operations[0].get("outcome") in ("stopped", "FAILED")
-        or any(op.get("action") not in ACTIONS for op in operations[1:])
+        or any(op.get("action") not in ACTIONS + ("rhsm-prepare",) for op in operations[1:])
         or any(not isinstance(op.get("id"), str) or not op["id"] for op in operations)
         or len({op["id"] for op in operations}) != len(operations)
     ):

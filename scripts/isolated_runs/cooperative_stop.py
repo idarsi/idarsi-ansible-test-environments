@@ -78,7 +78,7 @@ def check_create_stop(store: Store, data: dict, checkpoint: str) -> None:
         or checkpoint not in _CREATE_CHECKPOINTS
     ):
         raise RunError("Invalid cooperative create checkpoint")
-    if admission.gate(store, data["id"])["state"] == "closed":
+    if admission.checkpoint_gate(store, data["id"])["state"] == "closed":
         raise CreateStopped(data["id"], checkpoint)
 
 

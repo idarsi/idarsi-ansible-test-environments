@@ -15,6 +15,34 @@ import uuid
 class RunError(RuntimeError):
     """An operation could not be proved safe."""
 
+    def __init__(self, *args, reason=None, member_index=None):
+        super().__init__(*args)
+        if reason not in (None, "canonical_path", "device", "inode", "format", "shape", "unavailable", "unsupported"):
+            raise ValueError("Invalid storage refusal reason")
+        if member_index is not None and (type(member_index) is not int or not 0 <= member_index < 64):
+            raise ValueError("Invalid storage member index")
+        self.reason = reason
+        self.member_index = member_index
+        self.attribution = None
+
+    def attribute_storage(self, phase, owner_scope, guest_index):
+        """Attach only finite, non-identifying storage refusal context."""
+        if phase not in ("selected_domain", "pending_managed_source", "foreign_domain_graph"):
+            raise ValueError("Invalid storage refusal phase")
+        if owner_scope not in ("selected", "other") or type(guest_index) is not int or guest_index < 0:
+            raise ValueError("Invalid storage refusal owner")
+        self.attribution = {
+            "phase": phase, "owner_scope": owner_scope, "guest_index": min(guest_index, 65535),
+            "member_index": self.member_index, "reason": self.reason or "shape",
+        }
+        return self
+
+    def __str__(self):
+        message = super().__str__()
+        if self.attribution is not None:
+            message += " [" + ", ".join(f"{key}={value}" for key, value in self.attribution.items()) + "]"
+        return message
+
 
 class _NoStartupDiagnostics:
     """No-op sink when optional diagnostics cannot be imported."""
@@ -132,23 +160,89 @@ def existing_lock(path: Path):
         os.close(fd)
 
 
+def select_private_subnet(occupied):
+    """Return the first disjoint /24 in the historical three-pool order."""
+    candidates = itertools.chain.from_iterable(
+        ipaddress.ip_network(pool).subnets(new_prefix=24)
+        for pool in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+    )
+    for candidate in candidates:
+        if not any(candidate.overlaps(other) for other in occupied if other.version == 4):
+            return candidate
+    raise RunError("No disjoint private /24 available")
+
+
+def lifecycle_leases(root: Path) -> list:
+    """Strict V2 claim reader, never an empty-state fallback or backend probe."""
+    from .lifecycle_reservations import occupied
+
+    return occupied(root)
+
+
+def has_reservation_artifacts(root):
+    """Fixed no-follow opt-in detection without importing the V2 dependency closure."""
+    directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        for name in (
+            ".lifecycle-reservation-genesis.json", ".lifecycle-reservation-head.json",
+            ".pending-.lifecycle-reservation-genesis.json", ".write-.lifecycle-reservation-genesis.json",
+            ".pending-.lifecycle-reservation-head.json", ".write-.lifecycle-reservation-head.json",
+            ".lifecycle-reservations", ".lifecycle-v2-leases",
+        ):
+            try:
+                os.stat(name, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            return True
+        return False
+    finally:
+        os.close(directory)
+
+
+def _reservation_authority(root):
+    if not has_reservation_artifacts(root):
+        return None
+    from .lifecycle_reservations import ReservationAuthority
+
+    return ReservationAuthority.open_existing(root)
+
+
+@contextlib.contextmanager
+def _allocator_lock(root):
+    selected = _reservation_authority(root)
+    manager = selected.allocator_lock(blocking=True) if selected is not None else lock(root / ".allocator.lock")
+    with manager as handle:
+        # A partial/raced authority is not legacy-empty, even after lock acquisition.
+        current = _reservation_authority(root)
+        if current is not None:
+            with current.snapshot() as snapshot:
+                info = os.fstat(handle)
+                original = snapshot.genesis["allocator_identity"]
+                if (info.st_dev, info.st_ino) != (original["device"], original["inode"]):
+                    raise RunError("Allocator lock changed")
+        yield current
+
+
 class Store:
     """One allocator per real Unix user, independent of clone and XDG overrides."""
 
+    @staticmethod
+    def default_root() -> Path:
+        """Return the passwd-authoritative root without initialization or I/O writes."""
+        import pwd
+
+        return Path(pwd.getpwuid(os.getuid()).pw_dir) / ".idarsi-test-runs"
+
     def __init__(self, root: Path = None):
         if root is None:
-            import pwd
-
-            root = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".idarsi-test-runs"
+            root = self.default_root()
         self.root = private_directory(root)
 
     @classmethod
     def open_existing(cls, root: Path = None):
         """Open recovery state without mkdir, directory fsync or initialization."""
         if root is None:
-            import pwd
-
-            root = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".idarsi-test-runs"
+            root = cls.default_root()
         info = root.lstat()
         if (
             not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
@@ -213,7 +307,8 @@ class Store:
         trace.stage("allocation")
         if managed_cache_owned is not None and backend != "kvm":
             raise RunError("Managed owned capability requires a new KVM generation")
-        with lock(self.root / ".allocator.lock"):
+        with _allocator_lock(self.root) as reservation_authority:
+            retained = lifecycle_leases(self.root) if reservation_authority is not None else []
             trace.stage("discovery")
             trace.emit("discovery_entered")
             occupied = list(discover())
@@ -222,17 +317,11 @@ class Store:
             for run in self.runs():
                 if run["status"] != "cleaned":
                     occupied.append(ipaddress.ip_network(run["subnet"]))
-            subnet = None
-            candidates = itertools.chain.from_iterable(
-                ipaddress.ip_network(pool).subnets(new_prefix=24)
-                for pool in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-            )
-            for candidate in candidates:
-                if not any(candidate.overlaps(other) for other in occupied if other.version == 4):
-                    subnet = candidate
-                    break
-            if subnet is None:
-                raise RunError("No disjoint private /24 available")
+            occupied.extend(ipaddress.ip_network(item["subnet"]) for item in retained)
+            subnet = select_private_subnet(occupied)
+            if reservation_authority is not None:
+                with reservation_authority.snapshot():
+                    pass
             run_id = str(uuid.uuid4()) if _startup is None else _startup.generation
             if _startup is not None:
                 _startup.before_commit(self, backend, role, scenario)

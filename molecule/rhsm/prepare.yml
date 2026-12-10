@@ -1,0 +1,24 @@
+---
+# Import before role-specific package preparation. Controller arguments contain
+# only owned logical identities; credentials never become Ansible task data.
+- name: "Bootstrap owned RHEL test content when explicitly enabled"
+  ansible.builtin.command:
+    argv:
+      - "{{ lookup('env', 'IDARSI_TEST_ENVIRONMENT') }}/scripts/scenario-context"
+      - "rhsm-prepare"
+      - "--backend"
+      - "kvm"
+      - "--role"
+      - "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+      - "--scenario"
+      - "{{ lookup('env', 'MOLECULE_SCENARIO_NAME') }}"
+      - "--guest"
+      - "{{ inventory_hostname }}"
+  delegate_to: "localhost"
+  become: false
+  when:
+    - not ansible_check_mode
+    - lookup('env', 'IDARSI_TEST_RHSM_ENABLED') == '1'
+    - ansible_facts['distribution'] == 'RedHat'
+    - ansible_facts['distribution_major_version'] in ['9', '10']
+  changed_when: false

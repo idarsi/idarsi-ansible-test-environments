@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from isolated_runs import admission, backends, cli, context, cooperative_stop
 from isolated_runs.state import RunError, Store
+from test_isolated_checkpoint_gate import GateOS
 
 
 class CreateStopTests(unittest.TestCase):
@@ -70,6 +71,42 @@ class CreateStopTests(unittest.TestCase):
             with self.assertRaisesRegex(RunError, "Uncertain libvirt"):
                 cli.lifecycle(self.store, "create", self.run_id)
         self.assertNotIn("completion", self.store.load(self.run_id)["operations"][0])
+
+    def test_atomic_close_checkpoint_reaches_real_cli_stopped_seal(self):
+        backend = backends.Backend(self.store, self.data)
+        path = self.store.directory(self.run_id) / "admission.json"
+        def close():
+            with patch.object(admission, "os", os):
+                admission.close(self.store, self.run_id)
+
+        proxy = GateOS(path, close)
+        # Install only at backend entry: authorization and mutation intent retain
+        # their ordinary locked strict gate reads.
+        def create(platforms):
+            with patch.object(admission, "os", proxy):
+                backend.create(platforms)
+
+        with patch.object(cli, "Backend") as factory, patch.object(
+            backend, "network"
+        ) as network, patch.object(context, "mapping") as mapping:
+            factory.return_value.create.side_effect = create
+            with self.assertRaisesRegex(RunError, "stopped cooperatively"):
+                cli.lifecycle(self.store, "create", self.run_id)
+        network.assert_not_called()
+        mapping.assert_not_called()
+        data = self.store.load(self.run_id)
+        operation, = data["operations"]
+        self.assertEqual(operation["id"], operation["completion"])
+        self.assertEqual("stopped", operation["outcome"])
+        self.assertEqual("before-network", operation["stop_checkpoint"])
+        self.assertNotIn("instances_ready", data)
+        with patch.object(context, "members", return_value=[]):
+            context.require_completed(data)
+        with self.assertRaisesRegex(RunError, "admission is closed"):
+            admission.authorize(
+                self.store, self.run_id,
+                dict(data, ephemeral=str(self.store.ephemeral(self.run_id))),
+            )
 
     def test_wrong_run_open_gate_or_unknown_checkpoint_cannot_be_sealed(self):
         for close_gate, run_id, checkpoint in (

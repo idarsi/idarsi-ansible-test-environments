@@ -37,11 +37,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check yamllint
       - name: Validate YAML style
         run: yamllint .
-      - name: Validate scripts and dependency pins
-        run: make check-scripts check-dependencies
-      - name: Install pinned Molecule for effective configuration checks
-        run: |
-          MOLECULE_PIN=$(grep '^molecule==' environments/ansible-current/requirements.txt)
-          python -m pip install --disable-pip-version-check "$MOLECULE_PIN"
-      - name: Check isolated-run ownership and recovery contracts without backends
-        run: make check-python
+      - name: Validate Bash syntax and dependency pins
+        run: make check-scripts-ci check-dependencies
+      - name: Check portable in-process Python contracts
+        run: make check-python-ci

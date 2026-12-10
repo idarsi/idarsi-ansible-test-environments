@@ -115,6 +115,9 @@ def scratch_parent(environment: dict) -> Path:
 @tagged("READONLY_STATE")
 def parse_existing_configuration(role: Path, scenario: str, environment: dict, ephemeral: Path) -> dict:
     """No normal-parser temporary directory, initialization or producer writes."""
+    from .rhsm_provider import guard
+
+    guard(environment)
     prevalidate(role, ephemeral, environment)
     real = Path(shutil.which("ansible-config", path=environment["PATH"]))
     temporary_root = scratch_parent(environment)
@@ -312,6 +315,11 @@ def bridge_main(source: str, protocol_path: str) -> None:
     ):
         raise RunError("Unsupported effective sequence")
     environment = dict(config.env)
+    from .rhsm_provider import guard
+
+    guard(environment)
+    for section in ("ansible", "provisioner"):
+        guard(data.get(section, {}).get("env", {}))
     for key in ("VIRTUAL_ENV", "IDARSI_TEST_ENVIRONMENT"):
         if key in os.environ:
             environment[key] = os.environ[key]

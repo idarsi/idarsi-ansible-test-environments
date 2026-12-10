@@ -97,7 +97,10 @@ class EntrypointTests(unittest.TestCase):
             with module.open("a") as stream:
                 stream.write(
                     "\n_FixtureStore = Store\n"
-                    "def Store():\n    return _FixtureStore(Path(" + repr(str(store)) + "))\n"
+                    "class Store(_FixtureStore):\n"
+                    "    @staticmethod\n"
+                    "    def default_root():\n"
+                    "        return Path(" + repr(str(store)) + ")\n"
                     "def parse_configuration(*args, **kwargs):\n    return " + repr(config) + "\n",
                 )
             environment = {

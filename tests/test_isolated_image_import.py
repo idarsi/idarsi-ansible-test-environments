@@ -13,6 +13,8 @@ import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import fixture_image_consumer_child as consumer_fixture
+from fixture_data import dummy_data_directory
 from fixture_umask import current_umask
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -21,6 +23,7 @@ from isolated_runs.state import RunError, Store
 from isolated_runs.storage import Storage, STORAGE
 from isolated_runs.storage_references import member
 HOST_LABEL_POLICY = copied_label.host_policy
+CONSUMER_HELPER_SHA256 = "a76f3d1873fb5dfb2a0dc4c10dca411fe28d3bdff7c13056c1c4df1816b67108"
 
 
 class ImportCopyTests(unittest.TestCase):
@@ -30,8 +33,8 @@ class ImportCopyTests(unittest.TestCase):
         self.addCleanup(os.umask, current_umask())
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.root.chmod(0o755)  # This suite's positive inputs are already shareable.
+        self.private_root = Path(temporary.name)
+        self.root = dummy_data_directory(self)
         self.source = self.root / "selected.qcow2"
         self.source.write_bytes(b"standalone selected bytes for mocked descriptor")
         self.source.chmod(0o644)
@@ -43,7 +46,7 @@ class ImportCopyTests(unittest.TestCase):
         self.cache.root.chmod(0o755)
         self.platform = {"name": "instance-idarsi-patroni", "image_path": str(self.source),
                          "ssh_user": "molecule", "memory_mb": 2048, "vcpus": 2}
-        self.store = Store(self.root / "state")
+        self.store = Store(self.private_root / "state")
         self.origin = {"protocol": managed_owned.PROTOCOL, "endpoint": {}, "view": {},
                        "supervisor": {"pid": 99999, "start": "1"},
                        "daemon_host_uuid": "11111111-1111-4111-8111-111111111111"}
@@ -616,10 +619,15 @@ class ImportCopyTests(unittest.TestCase):
             with self.subTest(umask=oct(mask)):
                 previous = os.umask(mask)
                 fixture = type(self)("test_original_bytes_and_security_unchanged_excluding_atime")
+                self.addCleanup(fixture.doCleanups)
                 try:
                     fixture.setUp()
                     for path in (fixture.root, fixture.storage.root, fixture.cache.root):
                         self.assertEqual(0o755, path.stat().st_mode & 0o777)
+                    for path in (fixture.private_root, fixture.store.root):
+                        self.assertEqual(0o700, path.stat().st_mode & 0o777)
+                    self.assertEqual(fixture.private_root / "state", fixture.store.root)
+                    self.assertNotIn(fixture.root, fixture.store.root.parents)
                     self.assertEqual(0o644, fixture.source.stat().st_mode & 0o777)
                     with fixture.cache.directory():
                         pass  # Keep the real production mode guard in this regression.
@@ -786,7 +794,7 @@ class ImportCopyTests(unittest.TestCase):
         with self.assertRaises(OSError):
             self.allocation()
         self.assertEqual(before, set(run["id"] for run in self.store.runs()))
-        ephemeral = self.root / "direct-ephemeral"
+        ephemeral = self.private_root / "direct-ephemeral"
         ephemeral.mkdir(mode=0o700)
         direct = copy.deepcopy(current)
         direct["_idarsi_effective_ephemeral"] = str(ephemeral)
@@ -1200,26 +1208,59 @@ class ImportCopyTests(unittest.TestCase):
         self.assertEqual("start", command.call_args.args[0][-2])
 
     def test_two_consumers_serialize_to_one_publication_without_builder(self):
+        consumer_fixture.run_owned_fixture(CONSUMER_HELPER_SHA256)
+
+    def _exercise_two_consumers(self):
+        report_root, token = self._consumer_report_root, self._consumer_token
+        original_bytes = self.source.read_bytes()
+        with image_import.source_file(str(self.source)) as fd:
+            original_security = image_import.security(fd)
         barrier = threading.Barrier(2)
         results, errors = [], []
+
         def consumer():
             try:
                 barrier.wait(timeout=3)
                 results.append(self.resolve())
             except BaseException as error:
                 errors.append(error)
-        with patch.object(self.cache, "publish", wraps=self.cache.publish) as publication:
-            threads = [threading.Thread(target=consumer) for _ in range(2)]
+
+        publication_patch = patch.object(
+            self.cache, "publish", wraps=self.cache.publish
+        )
+        publication = publication_patch.start()
+        threads = self._consumer_threads = []
+        try:
+            threads.extend(threading.Thread(target=consumer) for _ in range(2))
+            consumer_fixture._register_consumers(self)
             for thread in threads:
                 thread.start()
             for thread in threads:
                 thread.join(timeout=5)
             self.assertTrue(all(not thread.is_alive() for thread in threads))
-        self.assertEqual([], errors)
-        self.assertEqual(1, publication.call_count)
-        self.assertEqual(2, len(results))
-        self.assertEqual(results[0], results[1])
-        self.assertTrue(all(argv[0] == "qemu-img" for argv, _ in self.commands))
+            self.assertEqual([], errors)
+            self.assertEqual(1, publication.call_count)
+            self.assertEqual(2, len(results))
+            self.assertEqual(results[0], results[1])
+            self.assertTrue(all(argv[0] == "qemu-img" for argv, _ in self.commands))
+            with image_import.source_file(str(self.source)) as fd:
+                self.assertEqual(original_security, image_import.security(fd))
+            self.assertEqual(original_bytes, self.source.read_bytes())
+            record = results[0]
+            image = Path(record["path"])
+            self.assertEqual(original_bytes, image.read_bytes())
+            self.assertEqual(image, self.cache.lookup(record["binding"]))
+            provenance = json.loads((image.parent / "provenance.json").read_text())
+            self.assertEqual(
+                record["binding"]["recipe"]["sha256"], provenance["image"]["sha256"]
+            )
+            self.assertEqual(
+                image_import.public_binding(record["binding"]),
+                json.loads((image.parent / "intent.json").read_text()),
+            )
+        finally:
+            consumer_fixture.drain_or_park(threads, report_root, token)
+            publication_patch.stop()
 
     def test_identical_platform_inputs_share_resolved_authority_without_reopening_original(self):
         actual = image_import.resolve

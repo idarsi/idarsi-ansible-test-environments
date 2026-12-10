@@ -1,4 +1,7 @@
 ---
+# Generated local tooling environments are not repository YAML source.
+ignore: |
+  /.venv/
 rules:
   line-length: disable
   truthy: disable

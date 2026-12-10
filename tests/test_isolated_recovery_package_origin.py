@@ -17,8 +17,8 @@ from isolated_runs.state import RunError
 class PackageOriginAliasTests(unittest.TestCase):
     def setUp(self):
         self.fixture = context_fixtures.ExecutingContextTests(methodName="runTest")
-        self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp()
         self.prefix = self.fixture.prefix
         self.site = self.fixture.site
         self.alias = self.prefix / "lib64"
@@ -144,8 +144,8 @@ class PackageOriginAliasTests(unittest.TestCase):
         aliased = recovery.executing_context()
         self.assertEqual(plain, aliased)
         run = fixtures.RecoveryTests(methodName="runTest")
-        run.setUp()
         self.addCleanup(run.doCleanups)
+        run.setUp()
         original_config = copy.deepcopy(run.data["config"])
         with patch.object(recovery, "trusted_context", return_value={
             "mode": "legacy_runtime_measured", "missing": ["IDARSI_TEST_ENVIRONMENT", "VIRTUAL_ENV"],

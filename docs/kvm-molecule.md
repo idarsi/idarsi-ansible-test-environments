@@ -1,5 +1,10 @@
 # KVM + Kickstart Molecule tests
 
+Image-backed genuine RHEL 9/10 tests may explicitly opt into the
+[owned RHSM bootstrap](rhsm-bootstrap.md). This requires pinned per-guest SSH
+and a private-file provider; ordinary provisioning SSH is not credential
+transport. Default-off and legacy KVM behavior remain unchanged.
+
 The shared KVM lifecycle uses Molecule's built-in managed (default) driver and libvirt's
 `virt-install` and `virsh` commands. Molecule still owns the scenario sequence:
 it runs the shared create playbook, role converge and verify playbooks, then

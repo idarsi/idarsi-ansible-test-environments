@@ -30,8 +30,8 @@ from isolated_runs.state import RunError
 class StandardLifecycleTests(unittest.TestCase):
     def setUp(self):
         self.fixture = diagnostic_tests.ReadOnlyDiagnosticTests()
-        self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp()
         self.store, self.data = self.fixture.store, self.fixture.data
         self.identity = self.fixture.identity
         self.boot = self.data["workers"][0]["boot"]
@@ -304,8 +304,8 @@ class StandardLifecycleTests(unittest.TestCase):
 class StandardNetworkObservationTests(unittest.TestCase):
     def setUp(self):
         self.fixture = network_tests.NetworkRemovalTests()
-        self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp()
         self.present = True
         self.routes = {4: [], 6: []}
         self.addresses = []
