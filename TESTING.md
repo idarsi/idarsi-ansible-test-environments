@@ -1,5 +1,34 @@
 # Testing
 
+## Portable GitHub Actions gate
+
+GitHub Actions runs YAML linting, `make check-scripts-ci check-dependencies`,
+then `make check-python-ci` on Python 3.12 without installing Molecule or Ansible.
+The shell CI target runs four mocked checker unit methods, then checks only
+tracked regular `*.sh` files and recognized Bash shebangs with `bash -n`.
+It uses working-checkout contents, does not follow symlink files/ancestors,
+removes `BASH_ENV`, and never executes script bodies. Git/read/launch/syntax
+errors and an empty selection fail the check.
+The Makefile's explicit `PYTHON_CI_TESTS` allowlist initially contains seven
+classes and 38 methods: logical names, config protocol, progress registry and
+environment handling, checkpoint drafts, synthetic RHSM repository reports,
+and guest-validation wire parsing. These use stdlib, mocks, temporary files and
+anonymous pipes; the synthetic RHSM reports need no subscription or native tool.
+
+This Python gate excludes real child processes, signals/peer coordination,
+image-consumer/dependency-ownership workloads, ACL/platform-specific checks,
+installed controllers/effective configuration, RHSM private placement/runtime
+tooling, and native/backend, VM, Podman, libvirt and SSH execution. The separate
+syntax checker launches only read-only Git listing and Bash syntax checks.
+Full shell/controller, rendering, stub and process fixtures remain local-only
+under the unchanged `make check-scripts` target.
+
+All local tests remain present. `make check-python` still performs full local
+discovery, and `make validate` still includes that full target. Broader-suite
+lifecycle-preparation subprocess and RHSM scratch-portability limitations are
+not resolved or qualified by this CI change. The allowlist is a scope definition,
+not a full-suite passing claim; historical scoped evidence below is unchanged.
+
 ## Synthetic image-import fixture checks
 
 The test-only [data helper](tests/fixture_data.py) creates new owned `0755`

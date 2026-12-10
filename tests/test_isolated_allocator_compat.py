@@ -13,6 +13,7 @@ import uuid
 import test_isolated_lifecycle_kvm_plan as plan_fixture
 import test_isolated_lifecycle_v2 as journal_fixture
 from isolated_runs import lifecycle_contract as c
+from isolated_runs import lifecycle_claim_authority as claim_authority
 from isolated_runs import lifecycle_kvm as kvm
 from isolated_runs import lifecycle_lease_commit as commit
 from isolated_runs import lifecycle_reservations as reservations
@@ -195,6 +196,16 @@ class AllocatorCompatibilityTests(unittest.TestCase):
                     "subnet": "10.0.0.0/24",
                     "release_policy": commit.POLICY,
                     "evidence_domain": commit.EVIDENCE_DOMAIN,
+                    # Serialized SYNTHETIC binding only, never a live owner permit.
+                    "owner_binding": {
+                        "schema": claim_authority.OWNER,
+                        "process": {
+                            "pid": 4321,
+                            "start": "123",
+                            "boot": str(uuid.UUID(int=2000 + index)),
+                        },
+                        "session": str(uuid.UUID(int=3000 + index)),
+                    },
                     "slot": {
                         "root": str(root / "synthetic-slot"),
                         "nonce": "a" * 32,
